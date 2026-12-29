@@ -1,0 +1,6 @@
+{
+  "name": "PersonaKit",
+  "description": "Vector Avatar Studio & X (Twitter) Live Mockup Generator. Craft bold monoline SVG characters and preview them across every X surface in real time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,348 @@
+export type XTheme = 'light' | 'dim' | 'dark';
+export type DeviceFilter = 'all' | 'desktop' | 'mobile';
+export type ViewFilter = 'all' | 'profile' | 'feed' | 'micro';
+export type VerifiedBadgeType = 'none' | 'blue' | 'gold' | 'grey';
+export type AvatarSampleKey = 'default' | 'light' | 'dark' | 'photo';
+
+export type ScreenId =
+  | 'desktop-profile'
+  | 'mobile-profile'
+  | 'home-feed'
+  | 'reply-thread'
+  | 'direct-messages'
+  | 'hover-card'
+  | 'who-to-follow'
+  | 'stress-test';
+
+export interface MediaAssetState {
+  // PFP
+  pfpUrl: string;
+  pfpName: string;
+  pfpSample: AvatarSampleKey | 'custom';
+  pfpWidth: number;
+  pfpHeight: number;
+  pfpZoom: number; // 1 to 2
+  pfpPanX: number; // -50 to 50 %
+  pfpPanY: number; // -50 to 50 %
+
+  // Banner (3:1, 1500x500 recommended)
+  bannerUrl: string;
+  bannerName: string;
+  bannerIsCustom: boolean;
+  bannerWidth: number;
+  bannerHeight: number;
+  bannerZoom: number; // 1 to 2
+  bannerPanX: number; // -50 to 50 %
+  bannerPanY: number; // -50 to 50 %
+
+  // Optional Feed Post Image
+  postImageUrl: string | null;
+  postImageName: string | null;
+}
+
+export interface ProfileIdentity {
+  displayName: string;
+  handle: string;
+  verified: VerifiedBadgeType;
+  bio: string;
+  location: string;
+  website: string;
+  joinDate: string;
+  following: string;
+  followers: string;
+}
+
+export interface SampleContent {
+  tweetText: string;
+  tweetTime: string;
+  replyText: string;
+  dmMessage: string;
+  dmReply: string;
+}
+
+export interface XPalette {
+  bg: string;
+  bgSecondary: string;
+  border: string;
+  text: string;
+  muted: string;
+  hover: string;
+  buttonBg: string;
+  buttonText: string;
+  outlineBorder: string;
+  bubbleIn: string;
+  bubbleOut: string;
+  shadow: string;
+  xBlue: string;
+  gold: string;
+  grey: string;
+}
+
+export const X_PALETTES: Record<XTheme, XPalette> = {
+  light: {
+    bg: '#FFFFFF',
+    bgSecondary: '#F7F9F9',
+    border: '#EFF3F4',
+    text: '#0F1419',
+    muted: '#536471',
+    hover: '#F7F9F9',
+    buttonBg: '#0F1419',
+    buttonText: '#FFFFFF',
+    outlineBorder: '#CFD9DE',
+    bubbleIn: '#EFF3F4',
+    bubbleOut: '#1D9BF0',
+    shadow: '0 8px 28px rgba(101, 119, 134, 0.2), 0 0 1px rgba(101, 119, 134, 0.25)',
+    xBlue: '#1D9BF0',
+    gold: '#E8B931',
+    grey: '#829AAB',
+  },
+  dim: {
+    bg: '#15202B',
+    bgSecondary: '#1E2732',
+    border: '#38444D',
+    text: '#F7F9F9',
+    muted: '#8B98A5',
+    hover: '#1C2732',
+    buttonBg: '#EFF3F4',
+    buttonText: '#0F1419',
+    outlineBorder: '#536471',
+    bubbleIn: '#2F3336',
+    bubbleOut: '#1D9BF0',
+    shadow: '0 8px 28px rgba(0, 0, 0, 0.55), 0 0 1px rgba(136, 153, 166, 0.25)',
+    xBlue: '#1D9BF0',
+    gold: '#E8B931',
+    grey: '#829AAB',
+  },
+  dark: {
+    bg: '#000000',
+    bgSecondary: '#16181C',
+    border: '#2F3336',
+    text: '#E7E9EA',
+    muted: '#71767B',
+    hover: '#080808',
+    buttonBg: '#EFF3F4',
+    buttonText: '#0F1419',
+    outlineBorder: '#536471',
+    bubbleIn: '#2F3336',
+    bubbleOut: '#1D9BF0',
+    shadow: '0 8px 28px rgba(255, 255, 255, 0.14), 0 0 1px rgba(255, 255, 255, 0.22)',
+    xBlue: '#1D9BF0',
+    gold: '#E8B931',
+    grey: '#829AAB',
+  },
+};
+
+export interface ScreenMeta {
+  id: ScreenId;
+  title: string;
+  spec: string;
+  device: 'desktop' | 'mobile' | 'both';
+  category: 'profile' | 'feed' | 'micro';
+  wide?: boolean;
+}
+
+export const SCREEN_REGISTRY: ScreenMeta[] = [
+  {
+    id: 'desktop-profile',
+    title: 'Desktop Profile',
+    spec: '134px · 3:1',
+    device: 'desktop',
+    category: 'profile',
+    wide: true,
+  },
+  {
+    id: 'mobile-profile',
+    title: 'Mobile Profile',
+    spec: '390px · iOS',
+    device: 'mobile',
+    category: 'profile',
+  },
+  {
+    id: 'home-feed',
+    title: 'Feed Post',
+    spec: '40px',
+    device: 'both',
+    category: 'feed',
+  },
+  {
+    id: 'reply-thread',
+    title: 'Reply Thread',
+    spec: '40px',
+    device: 'both',
+    category: 'feed',
+  },
+  {
+    id: 'direct-messages',
+    title: 'Direct Message',
+    spec: '40 / 32px',
+    device: 'both',
+    category: 'micro',
+  },
+  {
+    id: 'hover-card',
+    title: 'Hover Card',
+    spec: '64px',
+    device: 'desktop',
+    category: 'profile',
+  },
+  {
+    id: 'who-to-follow',
+    title: 'Follow & Repost',
+    spec: '40 / 32px',
+    device: 'desktop',
+    category: 'micro',
+  },
+  {
+    id: 'stress-test',
+    title: 'Micro Scale',
+    spec: '134 · 64 · 40 · 32 · 24px',
+    device: 'both',
+    category: 'micro',
+    wide: true,
+  },
+];
+
+export const DEFAULT_PROFILE_IDENTITY: ProfileIdentity = {
+  displayName: 'Alex Mercer',
+  handle: 'alexmercer',
+  verified: 'blue',
+  bio: 'Building software tools at @mercerlabs. Design systems, typography, and fast interfaces → mercerlabs.io',
+  location: 'San Francisco',
+  website: 'mercerlabs.io',
+  joinDate: 'Joined April 2021',
+  following: '418',
+  followers: '18.4K',
+};
+
+export const DEFAULT_SAMPLE_CONTENT: SampleContent = {
+  tweetText:
+    'Always inspect your avatar at 24px and 32px across Light, Dim, and Dark before shipping.\n\nA thin border ring saves most dark marks from disappearing on pure black.',
+  tweetTime: '2h',
+  replyText: 'Centering logos inside the mobile safe zone fixes most header crops immediately.',
+  dmMessage: 'Checked the new banner on mobile — looks crisp in both themes.',
+  dmReply: 'Thanks. Exported at 1500×500.',
+};
+
+export const STORAGE_KEY = 'xstage_studio_v2';
+export const POST_FORMAT_STORAGE_KEY = 'xstage_post_formats_v1';
+
+export type StudioMode = 'profile' | 'post-formats';
+export type InspectorTab = 'media' | 'profile' | 'copy';
+export type PostFormatId = 'carousel' | 'single-media' | 'article' | 'link-quote';
+export type CarouselMode = 'carousel-2026' | 'legacy-grid';
+export type SingleMediaKind = 'image' | 'video';
+export type PostLengthMode = 'standard' | 'long';
+export type LiquidGlassMode = 'expanded' | 'compact';
+
+export interface CarouselSlide {
+  id: string;
+  url: string;
+  name: string;
+  width: number;
+  height: number;
+}
+
+export interface SingleMediaState {
+  kind: SingleMediaKind;
+  url: string;
+  name: string;
+  width: number;
+  height: number;
+  duration: string;
+  muted: boolean;
+}
+
+export interface ArticleData {
+  coverUrl: string;
+  coverName: string;
+  coverWidth: number;
+  coverHeight: number;
+  headline: string;
+  subtitle: string;
+  body: string;
+  readTime: string;
+}
+
+export interface LinkCardData {
+  enabled: boolean;
+  imageUrl: string;
+  imageName: string;
+  domain: string;
+  title: string;
+  showHeadlineStrip: boolean;
+}
+
+export interface QuotePostData {
+  enabled: boolean;
+  authorName: string;
+  authorHandle: string;
+  verified: VerifiedBadgeType;
+  time: string;
+  text: string;
+  avatarUrl: string;
+  imageUrl: string | null;
+  imageName: string | null;
+}
+
+export interface PostMetrics {
+  replies: string;
+  reposts: string;
+  likes: string;
+  views: string;
+}
+
+export interface PostStudioState {
+  format: PostFormatId;
+  postText: string;
+  postTime: string;
+  lengthMode: PostLengthMode;
+  showMoreExpanded: boolean;
+  carouselSlides: CarouselSlide[];
+  carouselMode: CarouselMode;
+  activeSlideIndex: number;
+  singleMedia: SingleMediaState;
+  article: ArticleData;
+  articleReaderView: boolean;
+  linkCard: LinkCardData;
+  quotePost: QuotePostData;
+  metrics: PostMetrics;
+  liquidGlassEnabled: boolean;
+  liquidGlassMode: LiquidGlassMode;
+  mobileScrollOffset: number; // 0 to 100
+}
+
+export const DEFAULT_POST_TEXT_LONG =
+  'Tested X’s 2026 carousel and Liquid Glass bar across recent launches.\n\nSlides exported at 16:9 crop on both sides inside the iOS carousel.\n\nSafe ratios:\n• Mobile: 4:5 to 20:17\n• Desktop: 3:4 to 4:3\n• Keep captions above the bottom bar\n\nCheck both frames side by side → mercerlabs.io';
+
+export const DEFAULT_POST_TEXT_SHORT =
+  'Checking slide crops across Desktop and Mobile before publishing.';
+
+export const DEFAULT_POST_METRICS: PostMetrics = {
+  replies: '42',
+  reposts: '128',
+  likes: '1.4K',
+  views: '48.2K',
+};
+
+export interface PersistedXStageState {
+  theme: XTheme;
+  deviceFilter: DeviceFilter;
+  viewFilter: ViewFilter;
+  showSafeZones: boolean;
+  identity: ProfileIdentity;
+  content: SampleContent;
+  pfpSample: AvatarSampleKey | 'custom';
+  pfpZoom: number;
+  pfpPanX: number;
+  pfpPanY: number;
+  bannerZoom: number;
+  bannerPanX: number;
+  bannerPanY: number;
+  customPfpUrl?: string | null;
+  customBannerUrl?: string | null;
+  pfpWidth?: number;
+  pfpHeight?: number;
+  bannerWidth?: number;
+  bannerHeight?: number;
+}
+

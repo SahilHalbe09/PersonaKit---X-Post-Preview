@@ -1,0 +1,201 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Geist", "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Geist", "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #09090B;
+    color: #FAFAFA;
+    font-family: var(--font-sans);
+    font-weight: 400;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Industry-standard dark-mode type scale (strict weights: 400, 500, 600) */
+.xs-hero-h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.xs-hero-sub {
+  font-family: var(--font-sans);
+  font-size: clamp(1rem, 1.35vw, 1.0625rem);
+  line-height: 1.55;
+  font-weight: 400;
+  color: #A1A1AA;
+}
+
+.xs-ui-title {
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+}
+
+.xs-ui-label {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  font-weight: 500;
+}
+
+.xs-ui-body {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+
+.xs-ui-caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.xs-mono-tech {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Authentic X (Twitter) native system UI typography strictly isolated inside mockups */
+.x-font,
+.x-mockup-surface {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  letter-spacing: 0;
+}
+
+/* Barely-visible matte dot-grid studio background (~3% white opacity) */
+.xs-dot-grid {
+  background-color: #09090B;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Quiet matte studio input */
+.xs-input {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid #222227;
+  background-color: #121215;
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+  color: #FAFAFA;
+  outline: none;
+  transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xs-input::placeholder {
+  color: #71717A;
+}
+
+.xs-input:hover {
+  border-color: #3F3F46;
+}
+
+.xs-input:focus {
+  border-color: #52525B;
+  background-color: #151519;
+}
+
+/* Crisp monochrome studio range slider */
+input[type="range"].xs-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: #222227;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].xs-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #FAFAFA;
+  border: 2px solid #0C0C0E;
+  cursor: grab;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+input[type="range"].xs-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+input[type="range"].xs-slider::-webkit-slider-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.05);
+}
+
+input[type="range"].xs-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #FAFAFA;
+  border: 2px solid #0C0C0E;
+  cursor: grab;
+}
+
+/* Thin, low-contrast studio scrollbars */
+.xs-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.08) transparent;
+}
+
+.xs-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.xs-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.xs-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 9999px;
+}
+
+.xs-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
