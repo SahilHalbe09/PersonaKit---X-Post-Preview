@@ -202,7 +202,7 @@ export function CanvasDockPopovers({
       </div>
 
       {/* Scrollable body */}
-      <div className="xs-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5">
+      <div className="xs-scroll min-h-0 flex-1 touch-pan-y overscroll-contain overflow-y-auto px-3.5 py-3.5">
         {openPopover === 'media' && (
           <div className="space-y-4">
             {/* Avatar */}

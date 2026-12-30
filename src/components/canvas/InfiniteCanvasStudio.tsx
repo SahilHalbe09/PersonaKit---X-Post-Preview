@@ -308,6 +308,26 @@ export function InfiniteCanvasStudio({
     originY: number;
   } | null>(null);
 
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pendingTouchPanRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originPanX: number;
+    originPanY: number;
+    started: boolean;
+  } | null>(null);
+  const pinchRef = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+    originZoom: number;
+    originPanX: number;
+    originPanY: number;
+  } | null>(null);
+  const suppressTouchClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
+
   const effectiveMedia = compareMode === 'B' ? defaultMedia : media;
 
   // Measure actual frame heights via ResizeObserver for accurate section bounding plates & selection chrome
@@ -589,6 +609,9 @@ export function InfiniteCanvasStudio({
       setIsPanning(false);
       panDragRef.current = null;
       frameDragRef.current = null;
+      pendingTouchPanRef.current = null;
+      pinchRef.current = null;
+      touchPointersRef.current.clear();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -754,12 +777,69 @@ export function InfiniteCanvasStudio({
     };
   };
 
+  const clearSuppressedClickSoon = () => {
+    if (suppressClickTimerRef.current) {
+      window.clearTimeout(suppressClickTimerRef.current);
+    }
+    suppressClickTimerRef.current = window.setTimeout(() => {
+      suppressTouchClickRef.current = false;
+      suppressClickTimerRef.current = null;
+    }, 120);
+  };
+
   const handleViewportPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     // Never intercept clicks on floating HUD controls, popovers, menus, or toasts
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-canvas-hud="true"]')) {
       return;
     }
+
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (touchPointersRef.current.size === 2) {
+        // Switch cleanly to 2-finger pinch-to-zoom + pan
+        panDragRef.current = null;
+        frameDragRef.current = null;
+        pendingTouchPanRef.current = null;
+        const pts = Array.from(touchPointersRef.current.values());
+        const rect = e.currentTarget.getBoundingClientRect();
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+        setCameraAnimating(false);
+        setIsPanning(true);
+        suppressTouchClickRef.current = true;
+        pinchRef.current = {
+          dist,
+          midX,
+          midY,
+          originZoom: cameraRef.current.zoom,
+          originPanX: cameraRef.current.panX,
+          originPanY: cameraRef.current.panY,
+        };
+        return;
+      }
+
+      if (touchPointersRef.current.size === 1) {
+        suppressTouchClickRef.current = false;
+        if (tool === 'hand') {
+          e.stopPropagation();
+          beginPan(e);
+        } else {
+          pendingTouchPanRef.current = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            originPanX: cameraRef.current.panX,
+            originPanY: cameraRef.current.panY,
+            started: false,
+          };
+        }
+      }
+      return;
+    }
+
     // Allow Middle-Mouse, Space+Drag, or Hand tool to pan even over mockups
     if (e.button === 1 || ((tool === 'hand' || spaceDown) && e.button === 0)) {
       e.preventDefault();
@@ -768,7 +848,24 @@ export function InfiniteCanvasStudio({
     }
   };
 
+  const handleViewportClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-canvas-hud="true"]')) return;
+    if (suppressTouchClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressTouchClickRef.current = false;
+    }
+  };
+
   const handleViewportPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      const target = e.target as HTMLElement;
+      if (target.dataset.canvasBg === 'true') {
+        setSelectedFrameId(null);
+      }
+      return;
+    }
     if (e.button !== 0) return;
     // Clicked empty canvas background
     const target = e.target as HTMLElement;
@@ -779,20 +876,70 @@ export function InfiniteCanvasStudio({
   };
 
   const handleViewportPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (panDragRef.current && panDragRef.current.pointerId === e.pointerId) {
-      const dx = e.clientX - panDragRef.current.startX;
-      const dy = e.clientY - panDragRef.current.startY;
-      setCamera((prev) => ({
-        ...prev,
-        panX: panDragRef.current!.originPanX + dx,
-        panY: panDragRef.current!.originPanY + dy,
-      }));
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (touchPointersRef.current.size === 2 && pinchRef.current) {
+        const p = pinchRef.current;
+        const pts = Array.from(touchPointersRef.current.values());
+        const rect = e.currentTarget.getBoundingClientRect();
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+        const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+        const nextZoom = clampZoom(p.originZoom * (dist / p.dist));
+        const worldX = (p.midX - p.originPanX) / p.originZoom;
+        const worldY = (p.midY - p.originPanY) / p.originZoom;
+        const nextPanX = midX - worldX * nextZoom;
+        const nextPanY = midY - worldY * nextZoom;
+        if (Number.isFinite(nextZoom) && Number.isFinite(nextPanX) && Number.isFinite(nextPanY)) {
+          setCamera({ zoom: nextZoom, panX: nextPanX, panY: nextPanY });
+        }
+        return;
+      }
+
+      const pending = pendingTouchPanRef.current;
+      if (pending && pending.pointerId === e.pointerId) {
+        const dx = e.clientX - pending.startX;
+        const dy = e.clientY - pending.startY;
+        if (!pending.started && Math.hypot(dx, dy) >= 6) {
+          pending.started = true;
+          suppressTouchClickRef.current = true;
+          frameDragRef.current = null;
+          setCameraAnimating(false);
+          setIsPanning(true);
+        }
+        if (pending.started) {
+          const nextPanX = pending.originPanX + dx;
+          const nextPanY = pending.originPanY + dy;
+          if (Number.isFinite(nextPanX) && Number.isFinite(nextPanY)) {
+            setCamera((prev) => ({
+              ...prev,
+              panX: nextPanX,
+              panY: nextPanY,
+            }));
+          }
+          return;
+        }
+      }
+    }
+
+    const activePan = panDragRef.current;
+    if (activePan && activePan.pointerId === e.pointerId) {
+      const nextPanX = activePan.originPanX + (e.clientX - activePan.startX);
+      const nextPanY = activePan.originPanY + (e.clientY - activePan.startY);
+      if (Number.isFinite(nextPanX) && Number.isFinite(nextPanY)) {
+        setCamera((prev) => ({
+          ...prev,
+          panX: nextPanX,
+          panY: nextPanY,
+        }));
+      }
       return;
     }
 
-    if (frameDragRef.current && frameDragRef.current.pointerId === e.pointerId) {
-      const fd = frameDragRef.current;
-      const z = cameraRef.current.zoom;
+    const fd = frameDragRef.current;
+    if (fd && fd.pointerId === e.pointerId) {
+      const z = cameraRef.current.zoom || 1;
       let nextX = fd.originX + (e.clientX - fd.startClientX) / z;
       let nextY = fd.originY + (e.clientY - fd.startClientY) / z;
 
@@ -830,6 +977,22 @@ export function InfiniteCanvasStudio({
       }
     } catch {
       // Ignore
+    }
+    if (e.pointerType === 'touch') {
+      touchPointersRef.current.delete(e.pointerId);
+      if (touchPointersRef.current.size < 2 && pinchRef.current) {
+        pinchRef.current = null;
+        setIsPanning(false);
+        clearSuppressedClickSoon();
+      }
+      if (pendingTouchPanRef.current && pendingTouchPanRef.current.pointerId === e.pointerId) {
+        const wasDragging = pendingTouchPanRef.current.started;
+        pendingTouchPanRef.current = null;
+        if (wasDragging) {
+          setIsPanning(false);
+          clearSuppressedClickSoon();
+        }
+      }
     }
     if (panDragRef.current && panDragRef.current.pointerId === e.pointerId) {
       panDragRef.current = null;
@@ -1066,12 +1229,15 @@ export function InfiniteCanvasStudio({
     }
   };
 
-  // Dynamic dot grid synced strictly to pan & zoom
-  const baseGrid = camera.zoom < 0.45 ? 48 : 24;
-  const gridStep = baseGrid * camera.zoom;
-  const dotRadius = Math.max(0.85, Math.min(1.25, camera.zoom * 1.1));
-  const bgPosX = ((camera.panX % gridStep) + gridStep) % gridStep;
-  const bgPosY = ((camera.panY % gridStep) + gridStep) % gridStep;
+  // Dynamic dot grid synced strictly to pan & zoom (finite-guarded)
+  const safeZoom = Number.isFinite(camera.zoom) && camera.zoom > 0 ? clampZoom(camera.zoom) : 0.65;
+  const safePanX = Number.isFinite(camera.panX) ? camera.panX : 40;
+  const safePanY = Number.isFinite(camera.panY) ? camera.panY : 80;
+  const baseGrid = safeZoom < 0.45 ? 48 : 24;
+  const gridStep = Math.max(8, baseGrid * safeZoom);
+  const dotRadius = Math.max(0.85, Math.min(1.25, safeZoom * 1.1));
+  const bgPosX = ((safePanX % gridStep) + gridStep) % gridStep;
+  const bgPosY = ((safePanY % gridStep) + gridStep) % gridStep;
 
   // Projected screen-space contextual mini-bar position for the selected frame
   const selectedFrameMeta = selectedFrameId ? CANVAS_FRAME_MAP[selectedFrameId] : null;
@@ -1082,8 +1248,8 @@ export function InfiniteCanvasStudio({
 
   const miniBarStyle = selectedFrameRect
     ? (() => {
-        const centerX = (selectedFrameRect.x + selectedFrameRect.w / 2) * camera.zoom + camera.panX;
-        const topY = (selectedFrameRect.y - CANVAS_FRAME_HEADER_HEIGHT) * camera.zoom + camera.panY;
+        const centerX = (selectedFrameRect.x + selectedFrameRect.w / 2) * safeZoom + safePanX;
+        const topY = (selectedFrameRect.y - CANVAS_FRAME_HEADER_HEIGHT) * safeZoom + safePanY;
         const vw = viewportRef.current?.clientWidth ?? 1280;
         const clampedX = Math.max(180, Math.min(vw - 180, centerX));
         const clampedY = Math.max(72, topY - 14);
@@ -1096,11 +1262,12 @@ export function InfiniteCanvasStudio({
       ref={viewportRef}
       data-canvas-bg="true"
       onPointerDownCapture={handleViewportPointerDownCapture}
+      onClickCapture={handleViewportClickCapture}
       onPointerDown={handleViewportPointerDown}
       onPointerMove={handleViewportPointerMove}
       onPointerUp={handleViewportPointerUp}
       onPointerCancel={handleViewportPointerUp}
-      className={`fixed inset-0 h-[100dvh] w-screen select-none overflow-hidden bg-[#09090B] text-[#FAFAFA] ${
+      className={`fixed inset-0 h-[100dvh] w-screen touch-none overscroll-none select-none overflow-hidden bg-[#09090B] text-[#FAFAFA] ${
         isPanning ? 'cursor-grabbing' : handActive ? 'cursor-grab' : 'cursor-default'
       }`}
       style={{
@@ -1114,7 +1281,7 @@ export function InfiniteCanvasStudio({
         data-canvas-bg="true"
         className="absolute left-0 top-0 origin-top-left will-change-transform"
         style={{
-          transform: `translate3d(${camera.panX}px, ${camera.panY}px, 0) scale(${camera.zoom})`,
+          transform: `translate3d(${safePanX}px, ${safePanY}px, 0) scale(${safeZoom})`,
           transition: cameraAnimating
             ? 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)'
             : 'none',
