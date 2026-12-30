@@ -130,6 +130,23 @@ interface InfiniteCanvasStudioProps {
   onNotify: (msg: string) => void;
 }
 
+const CANVAS_LAYOUT_STORAGE_KEY = 'xstage_canvas_layout_v1';
+
+interface PersistedCanvasLayout {
+  framePositions?: Partial<Record<CanvasFrameId, Point>>;
+  frameThemeOverrides?: Partial<Record<CanvasFrameId, XTheme>>;
+}
+
+function loadCanvasLayout(): PersistedCanvasLayout {
+  try {
+    const raw = localStorage.getItem(CANVAS_LAYOUT_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as PersistedCanvasLayout;
+  } catch {
+    return {};
+  }
+}
+
 const SHORTCUTS = [
   { keys: 'V / H', label: 'Select / Hand tool' },
   { keys: 'Space + Drag', label: 'Temporary pan' },
@@ -229,10 +246,15 @@ export function InfiniteCanvasStudio({
   cameraRef.current = camera;
   const [cameraAnimating, setCameraAnimating] = useState(false);
 
-  // Frame layout & measurement
-  const [framePositions, setFramePositions] = useState<Record<CanvasFrameId, Point>>(
-    getDefaultFramePositions
-  );
+  // Frame layout & measurement (hydrated from localStorage)
+  const initialLayoutRef = useRef<PersistedCanvasLayout | null>(null);
+  if (initialLayoutRef.current === null) {
+    initialLayoutRef.current = loadCanvasLayout();
+  }
+  const [framePositions, setFramePositions] = useState<Record<CanvasFrameId, Point>>(() => ({
+    ...getDefaultFramePositions(),
+    ...(initialLayoutRef.current?.framePositions ?? {}),
+  }));
   const [measuredHeights, setMeasuredHeights] = useState<Partial<Record<CanvasFrameId, number>>>({});
   const [tidyAnimating, setTidyAnimating] = useState(false);
 
@@ -243,7 +265,18 @@ export function InfiniteCanvasStudio({
   const [selectedFrameId, setSelectedFrameId] = useState<CanvasFrameId | null>(null);
   const [frameThemeOverrides, setFrameThemeOverrides] = useState<
     Partial<Record<CanvasFrameId, XTheme>>
-  >({});
+  >(() => initialLayoutRef.current?.frameThemeOverrides ?? {});
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CANVAS_LAYOUT_STORAGE_KEY,
+        JSON.stringify({ framePositions, frameThemeOverrides })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [framePositions, frameThemeOverrides]);
   const [activeCameraTab, setActiveCameraTab] = useState<CameraTab>(
     initialMode === 'post-formats' ? 'posts' : 'identity'
   );
@@ -1558,6 +1591,11 @@ export function InfiniteCanvasStudio({
               setFrameThemeOverrides({});
               setFramePositions(getDefaultFramePositions());
               setCompareMode('A');
+              try {
+                localStorage.removeItem(CANVAS_LAYOUT_STORAGE_KEY);
+              } catch {
+                // Ignore
+              }
             }}
             title="Reset defaults"
             aria-label="Reset defaults"
