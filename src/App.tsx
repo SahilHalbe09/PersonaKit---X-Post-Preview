@@ -40,12 +40,23 @@ import {
 } from './utils/sampleAssets';
 import { analyzeAvatarEdgeContrast, type EdgeDiagnostics } from './utils/contrastChecker';
 import { deleteIdbValue, loadIdbValue, saveIdbValue } from './utils/idbStorage';
+import {
+  getDefaultFramePositions,
+  type CanvasFrameId,
+  type Point,
+} from './components/canvas/canvasLayout';
 import { Toast } from './components/ui/Controls';
 import { InfiniteCanvasStudio } from './components/canvas/InfiniteCanvasStudio';
 import { LandingPage } from './components/xstage/LandingPage';
+import {
+  useStudioHistory,
+  type StudioDocument,
+  type TrackedPostState,
+} from './hooks/useStudioHistory';
 
 const IDB_MEDIA_KEY = 'xstage_media_v1';
 const IDB_POST_MEDIA_KEY = 'xstage_post_media_v1';
+const CANVAS_LAYOUT_STORAGE_KEY = 'xstage_canvas_layout_v1';
 
 interface PersistedPostMedia {
   carouselSlides?: CarouselSlide[];
@@ -53,6 +64,16 @@ interface PersistedPostMedia {
   articleCover?: { url: string; name: string; width: number; height: number };
   linkImage?: { url: string; name: string };
   quoteImage?: { url: string | null; name: string | null };
+}
+
+interface PersistedCanvasLayout {
+  framePositions?: Partial<Record<CanvasFrameId, Point>>;
+  frameThemeOverrides?: Partial<Record<CanvasFrameId, XTheme>>;
+}
+
+interface ToastState {
+  message: string;
+  undoable?: boolean;
 }
 
 type AppRoute = 'landing' | 'studio';
@@ -112,7 +133,7 @@ function createDefaultQuotePost(): QuotePostData {
   };
 }
 
-function createDefaultPostStudio(): PostStudioState {
+function createDefaultTrackedPostState(): TrackedPostState {
   return {
     format: 'carousel',
     postText: DEFAULT_POST_TEXT_LONG,
@@ -138,12 +159,11 @@ function createDefaultPostStudio(): PostStudioState {
     metrics: { ...DEFAULT_POST_METRICS },
     liquidGlassEnabled: true,
     liquidGlassMode: 'expanded',
-    mobileScrollOffset: 0,
   };
 }
 
-function loadInitialPostStudio(): PostStudioState {
-  const defaults = createDefaultPostStudio();
+function loadInitialPostStudio(): TrackedPostState {
+  const defaults = createDefaultTrackedPostState();
   try {
     const raw = localStorage.getItem(POST_FORMAT_STORAGE_KEY);
     if (!raw) return defaults;
@@ -225,6 +245,16 @@ function createDefaultMedia(): MediaAssetState {
   };
 }
 
+function loadCanvasLayout(): PersistedCanvasLayout {
+  try {
+    const raw = localStorage.getItem(CANVAS_LAYOUT_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as PersistedCanvasLayout;
+  } catch {
+    return {};
+  }
+}
+
 function loadInitialState() {
   const defaults = {
     theme: 'dark' as XTheme,
@@ -289,6 +319,37 @@ function loadInitialState() {
   }
 }
 
+function createInitialDocument(
+  initialState: ReturnType<typeof loadInitialState>,
+  initialPost: TrackedPostState
+): StudioDocument {
+  const layout = loadCanvasLayout();
+  return {
+    media: initialState.media,
+    identity: initialState.identity,
+    content: initialState.content,
+    postState: initialPost,
+    framePositions: {
+      ...getDefaultFramePositions(),
+      ...(layout.framePositions ?? {}),
+    },
+    frameThemeOverrides: layout.frameThemeOverrides ?? {},
+    compareMode: 'A',
+  };
+}
+
+function createDefaultDocument(): StudioDocument {
+  return {
+    media: createDefaultMedia(),
+    identity: DEFAULT_PROFILE_IDENTITY,
+    content: DEFAULT_SAMPLE_CONTENT,
+    postState: createDefaultTrackedPostState(),
+    framePositions: getDefaultFramePositions(),
+    frameThemeOverrides: {},
+    compareMode: 'A',
+  };
+}
+
 function readImageDimensions(file: File): Promise<{ url: string; width: number; height: number }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -305,6 +366,51 @@ function readImageDimensions(file: File): Promise<{ url: string; width: number; 
   });
 }
 
+function identityPatchLabel(patch: Partial<ProfileIdentity>): string {
+  const keys = Object.keys(patch) as (keyof ProfileIdentity)[];
+  if (keys.length === 1) {
+    const map: Record<keyof ProfileIdentity, string> = {
+      displayName: 'Edit Display Name',
+      handle: 'Edit Handle',
+      verified: 'Change Verification Badge',
+      bio: 'Edit Bio',
+      location: 'Edit Location',
+      website: 'Edit Website',
+      joinDate: 'Edit Joined Date',
+      following: 'Edit Following Count',
+      followers: 'Edit Followers Count',
+    };
+    return map[keys[0]] ?? 'Edit Profile';
+  }
+  return 'Edit Profile';
+}
+
+function contentPatchLabel(patch: Partial<SampleContent>): string {
+  const keys = Object.keys(patch) as (keyof SampleContent)[];
+  if (keys.length === 1) {
+    const map: Record<keyof SampleContent, string> = {
+      tweetText: 'Edit Feed Post',
+      tweetTime: 'Edit Post Time',
+      replyText: 'Edit Reply',
+      dmMessage: 'Edit DM Message',
+      dmReply: 'Edit DM Reply',
+    };
+    return map[keys[0]] ?? 'Edit Content';
+  }
+  return 'Edit Content';
+}
+
+function framePositionsEqual(
+  a: Record<CanvasFrameId, Point>,
+  b: Record<CanvasFrameId, Point>
+): boolean {
+  const keys = Object.keys(a) as CanvasFrameId[];
+  for (const k of keys) {
+    if (!b[k] || a[k].x !== b[k].x || a[k].y !== b[k].y) return false;
+  }
+  return true;
+}
+
 const INITIAL_DIAGNOSTICS: EdgeDiagnostics = {
   light: { ratio: 1.1, status: 'low', label: 'Analyzing' },
   dim: { ratio: 12, status: 'high', label: 'High Contrast' },
@@ -319,31 +425,71 @@ export default function App() {
   const initialRef = useRef(loadInitialState());
   const initialPostRef = useRef(loadInitialPostStudio());
   const defaultMedia = useMemo(() => createDefaultMedia(), []);
+  const initialDoc = useMemo(
+    () => createInitialDocument(initialRef.current, initialPostRef.current),
+    []
+  );
 
+  // Non-tracked UI / inspection / routing states (never pollute Undo stack)
   const [route, setRoute] = useState<AppRoute>(initialRouteRef.current.route);
   const [studioMode, setStudioMode] = useState<StudioMode>(initialRouteRef.current.mode);
   const [theme, setTheme] = useState<XTheme>(initialRef.current.theme);
   const [deviceFilter, setDeviceFilter] = useState<DeviceFilter>(initialRef.current.deviceFilter);
   const [viewFilter, setViewFilter] = useState<ViewFilter>(initialRef.current.viewFilter);
   const [showSafeZones, setShowSafeZones] = useState<boolean>(initialRef.current.showSafeZones);
+  const [mobileScrollOffset, setMobileScrollOffset] = useState<number>(0);
 
-  const [media, setMedia] = useState<MediaAssetState>(initialRef.current.media);
-  const [identity, setIdentity] = useState<ProfileIdentity>(initialRef.current.identity);
-  const [content, setContent] = useState<SampleContent>(initialRef.current.content);
-  const [postState, setPostState] = useState<PostStudioState>(initialPostRef.current);
+  // Unified Figma-grade Undo / Redo history (max depth 50, lifted above routing)
+  const history = useStudioHistory(initialDoc);
+  const { media, identity, content, postState: trackedPostState, framePositions, frameThemeOverrides, compareMode } =
+    history.present;
+
+  const fullPostState: PostStudioState = useMemo(
+    () => ({ ...trackedPostState, mobileScrollOffset }),
+    [trackedPostState, mobileScrollOffset]
+  );
 
   const [diagnostics, setDiagnostics] = useState<EdgeDiagnostics>(INITIAL_DIAGNOSTICS);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
   const [idbHydrated, setIdbHydrated] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const didEditMediaRef = useRef(false);
   const didEditPostMediaRef = useRef(false);
+  const mediaSliderActiveRef = useRef(false);
 
   const notify = useCallback((msg: string) => {
-    setToast(msg);
+    setToast({ message: msg, undoable: false });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
+
+  const notifyUndoable = useCallback((msg: string) => {
+    setToast({ message: msg, undoable: true });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    const res = history.undo();
+    if (!res) return false;
+    dismissToast();
+    return true;
+  }, [dismissToast, history]);
+
+  const handleRedo = useCallback(() => {
+    const res = history.redo();
+    if (!res) return false;
+    dismissToast();
+    return true;
+  }, [dismissToast, history]);
 
   const navigate = useCallback((path: '/' | '/studio' | '/studio?mode=posts') => {
     if (window.location.pathname + window.location.search !== path) {
@@ -388,7 +534,7 @@ export default function App() {
     };
   }, [media.pfpUrl]);
 
-  // Hydrate full-resolution uploaded images from IndexedDB (bypasses ~5MB localStorage ceiling)
+  // Hydrate full-resolution uploaded images from IndexedDB silently (no Undo pollution)
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -396,60 +542,67 @@ export default function App() {
       loadIdbValue<PersistedPostMedia>(IDB_POST_MEDIA_KEY),
     ]).then(([savedMedia, savedPostMedia]) => {
       if (!active) return;
-      if (savedMedia && !didEditMediaRef.current) {
-        setMedia((prev) => ({
+      if ((savedMedia && !didEditMediaRef.current) || (savedPostMedia && !didEditPostMediaRef.current)) {
+        history.replacePresent((prev) => ({
           ...prev,
-          pfpUrl: savedMedia.pfpUrl || prev.pfpUrl,
-          pfpName: savedMedia.pfpName || prev.pfpName,
-          pfpSample: savedMedia.pfpSample ?? prev.pfpSample,
-          pfpWidth: savedMedia.pfpWidth || prev.pfpWidth,
-          pfpHeight: savedMedia.pfpHeight || prev.pfpHeight,
-          pfpZoom: savedMedia.pfpZoom ?? prev.pfpZoom,
-          pfpPanX: savedMedia.pfpPanX ?? prev.pfpPanX,
-          pfpPanY: savedMedia.pfpPanY ?? prev.pfpPanY,
-          bannerUrl: savedMedia.bannerUrl || prev.bannerUrl,
-          bannerName: savedMedia.bannerName || prev.bannerName,
-          bannerIsCustom: savedMedia.bannerIsCustom ?? prev.bannerIsCustom,
-          bannerWidth: savedMedia.bannerWidth || prev.bannerWidth,
-          bannerHeight: savedMedia.bannerHeight || prev.bannerHeight,
-          bannerZoom: savedMedia.bannerZoom ?? prev.bannerZoom,
-          bannerPanX: savedMedia.bannerPanX ?? prev.bannerPanX,
-          bannerPanY: savedMedia.bannerPanY ?? prev.bannerPanY,
-          postImageUrl: savedMedia.postImageUrl ?? prev.postImageUrl,
-          postImageName: savedMedia.postImageName ?? prev.postImageName,
-        }));
-      }
-      if (savedPostMedia && !didEditPostMediaRef.current) {
-        setPostState((prev) => ({
-          ...prev,
-          carouselSlides:
-            savedPostMedia.carouselSlides && savedPostMedia.carouselSlides.length >= 2
-              ? savedPostMedia.carouselSlides
-              : prev.carouselSlides,
-          singleMedia: savedPostMedia.singleMedia ?? prev.singleMedia,
-          article: savedPostMedia.articleCover
-            ? {
-                ...prev.article,
-                coverUrl: savedPostMedia.articleCover.url,
-                coverName: savedPostMedia.articleCover.name,
-                coverWidth: savedPostMedia.articleCover.width,
-                coverHeight: savedPostMedia.articleCover.height,
-              }
-            : prev.article,
-          linkCard: savedPostMedia.linkImage
-            ? {
-                ...prev.linkCard,
-                imageUrl: savedPostMedia.linkImage.url,
-                imageName: savedPostMedia.linkImage.name,
-              }
-            : prev.linkCard,
-          quotePost: savedPostMedia.quoteImage
-            ? {
-                ...prev.quotePost,
-                imageUrl: savedPostMedia.quoteImage.url,
-                imageName: savedPostMedia.quoteImage.name,
-              }
-            : prev.quotePost,
+          media:
+            savedMedia && !didEditMediaRef.current
+              ? {
+                  ...prev.media,
+                  pfpUrl: savedMedia.pfpUrl || prev.media.pfpUrl,
+                  pfpName: savedMedia.pfpName || prev.media.pfpName,
+                  pfpSample: savedMedia.pfpSample ?? prev.media.pfpSample,
+                  pfpWidth: savedMedia.pfpWidth || prev.media.pfpWidth,
+                  pfpHeight: savedMedia.pfpHeight || prev.media.pfpHeight,
+                  pfpZoom: savedMedia.pfpZoom ?? prev.media.pfpZoom,
+                  pfpPanX: savedMedia.pfpPanX ?? prev.media.pfpPanX,
+                  pfpPanY: savedMedia.pfpPanY ?? prev.media.pfpPanY,
+                  bannerUrl: savedMedia.bannerUrl || prev.media.bannerUrl,
+                  bannerName: savedMedia.bannerName || prev.media.bannerName,
+                  bannerIsCustom: savedMedia.bannerIsCustom ?? prev.media.bannerIsCustom,
+                  bannerWidth: savedMedia.bannerWidth || prev.media.bannerWidth,
+                  bannerHeight: savedMedia.bannerHeight || prev.media.bannerHeight,
+                  bannerZoom: savedMedia.bannerZoom ?? prev.media.bannerZoom,
+                  bannerPanX: savedMedia.bannerPanX ?? prev.media.bannerPanX,
+                  bannerPanY: savedMedia.bannerPanY ?? prev.media.bannerPanY,
+                  postImageUrl: savedMedia.postImageUrl ?? prev.media.postImageUrl,
+                  postImageName: savedMedia.postImageName ?? prev.media.postImageName,
+                }
+              : prev.media,
+          postState:
+            savedPostMedia && !didEditPostMediaRef.current
+              ? {
+                  ...prev.postState,
+                  carouselSlides:
+                    savedPostMedia.carouselSlides && savedPostMedia.carouselSlides.length >= 2
+                      ? savedPostMedia.carouselSlides
+                      : prev.postState.carouselSlides,
+                  singleMedia: savedPostMedia.singleMedia ?? prev.postState.singleMedia,
+                  article: savedPostMedia.articleCover
+                    ? {
+                        ...prev.postState.article,
+                        coverUrl: savedPostMedia.articleCover.url,
+                        coverName: savedPostMedia.articleCover.name,
+                        coverWidth: savedPostMedia.articleCover.width,
+                        coverHeight: savedPostMedia.articleCover.height,
+                      }
+                    : prev.postState.article,
+                  linkCard: savedPostMedia.linkImage
+                    ? {
+                        ...prev.postState.linkCard,
+                        imageUrl: savedPostMedia.linkImage.url,
+                        imageName: savedPostMedia.linkImage.name,
+                      }
+                    : prev.postState.linkCard,
+                  quotePost: savedPostMedia.quoteImage
+                    ? {
+                        ...prev.postState.quotePost,
+                        imageUrl: savedPostMedia.quoteImage.url,
+                        imageName: savedPostMedia.quoteImage.name,
+                      }
+                    : prev.postState.quotePost,
+                }
+              : prev.postState,
         }));
       }
       setIdbHydrated(true);
@@ -457,7 +610,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [history.replacePresent]);
 
   // Persist full-resolution media assets in IndexedDB
   useEffect(() => {
@@ -468,36 +621,48 @@ export default function App() {
   useEffect(() => {
     if (!idbHydrated) return;
     void saveIdbValue<PersistedPostMedia>(IDB_POST_MEDIA_KEY, {
-      carouselSlides: postState.carouselSlides,
-      singleMedia: postState.singleMedia,
+      carouselSlides: trackedPostState.carouselSlides,
+      singleMedia: trackedPostState.singleMedia,
       articleCover: {
-        url: postState.article.coverUrl,
-        name: postState.article.coverName,
-        width: postState.article.coverWidth,
-        height: postState.article.coverHeight,
+        url: trackedPostState.article.coverUrl,
+        name: trackedPostState.article.coverName,
+        width: trackedPostState.article.coverWidth,
+        height: trackedPostState.article.coverHeight,
       },
       linkImage: {
-        url: postState.linkCard.imageUrl,
-        name: postState.linkCard.imageName,
+        url: trackedPostState.linkCard.imageUrl,
+        name: trackedPostState.linkCard.imageName,
       },
       quoteImage: {
-        url: postState.quotePost.imageUrl,
-        name: postState.quotePost.imageName,
+        url: trackedPostState.quotePost.imageUrl,
+        name: trackedPostState.quotePost.imageName,
       },
     });
   }, [
     idbHydrated,
-    postState.carouselSlides,
-    postState.singleMedia,
-    postState.article.coverUrl,
-    postState.article.coverName,
-    postState.article.coverWidth,
-    postState.article.coverHeight,
-    postState.linkCard.imageUrl,
-    postState.linkCard.imageName,
-    postState.quotePost.imageUrl,
-    postState.quotePost.imageName,
+    trackedPostState.carouselSlides,
+    trackedPostState.singleMedia,
+    trackedPostState.article.coverUrl,
+    trackedPostState.article.coverName,
+    trackedPostState.article.coverWidth,
+    trackedPostState.article.coverHeight,
+    trackedPostState.linkCard.imageUrl,
+    trackedPostState.linkCard.imageName,
+    trackedPostState.quotePost.imageUrl,
+    trackedPostState.quotePost.imageName,
   ]);
+
+  // Persist canvas frame layout & per-frame theme overrides in localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CANVAS_LAYOUT_STORAGE_KEY,
+        JSON.stringify({ framePositions, frameThemeOverrides })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [framePositions, frameThemeOverrides]);
 
   // Persist text fields, preferences, and reasonably sized images to localStorage
   useEffect(() => {
@@ -538,7 +703,7 @@ export default function App() {
   // Persist 2026 Post Format Studio text & preferences (full images live in IndexedDB)
   useEffect(() => {
     try {
-      const { carouselSlides: _slides, singleMedia: _single, ...persistable } = postState;
+      const { carouselSlides: _slides, singleMedia: _single, ...persistable } = trackedPostState;
       const safePersistable = {
         ...persistable,
         article: {
@@ -561,49 +726,284 @@ export default function App() {
       };
       localStorage.setItem(POST_FORMAT_STORAGE_KEY, JSON.stringify(safePersistable));
     } catch {
-      // Ignore quota errors for large custom images
+      // Ignore quota errors
     }
-  }, [postState]);
+  }, [trackedPostState]);
 
-  const updateMedia = useCallback((patch: Partial<MediaAssetState>) => {
-    didEditMediaRef.current = true;
-    setMedia((prev) => ({ ...prev, ...patch }));
-  }, []);
+  // --- Tracked Studio Mutation Handlers ---
+
+  const handleMediaSliderStart = useCallback(
+    (label: string) => {
+      mediaSliderActiveRef.current = true;
+      history.beginTransaction(label);
+    },
+    [history.beginTransaction]
+  );
+
+  const handleMediaSliderEnd = useCallback(() => {
+    if (!mediaSliderActiveRef.current) return;
+    mediaSliderActiveRef.current = false;
+    history.endTransaction((before, after) => {
+      const bm = before.media;
+      const am = after.media;
+      return (
+        bm.pfpZoom === am.pfpZoom &&
+        bm.pfpPanX === am.pfpPanX &&
+        bm.pfpPanY === am.pfpPanY &&
+        bm.bannerZoom === am.bannerZoom &&
+        bm.bannerPanX === am.bannerPanX &&
+        bm.bannerPanY === am.bannerPanY
+      );
+    });
+  }, [history.endTransaction]);
+
+  const updateMedia = useCallback(
+    (patch: Partial<MediaAssetState>) => {
+      didEditMediaRef.current = true;
+      if (mediaSliderActiveRef.current) {
+        history.previewTransaction(
+          (prev) => ({ ...prev, media: { ...prev.media, ...patch } }),
+          'Adjust Image Framing'
+        );
+        return;
+      }
+      history.commit('Adjust Image Framing', (prev) => ({
+        ...prev,
+        media: { ...prev.media, ...patch },
+      }));
+    },
+    [history.commit, history.previewTransaction]
+  );
+
   const updateIdentity = useCallback(
-    (patch: Partial<ProfileIdentity>) => setIdentity((prev) => ({ ...prev, ...patch })),
-    []
+    (patch: Partial<ProfileIdentity>) => {
+      const isDiscrete = Object.keys(patch).length === 1 && 'verified' in patch;
+      const label = identityPatchLabel(patch);
+      if (isDiscrete) {
+        history.commit(label, (prev) => ({
+          ...prev,
+          identity: { ...prev.identity, ...patch },
+        }));
+      } else {
+        history.recordDebounced(label, (prev) => ({
+          ...prev,
+          identity: { ...prev.identity, ...patch },
+        }));
+      }
+    },
+    [history.commit, history.recordDebounced]
   );
+
   const updateContent = useCallback(
-    (patch: Partial<SampleContent>) => setContent((prev) => ({ ...prev, ...patch })),
-    []
+    (patch: Partial<SampleContent>) => {
+      history.recordDebounced(contentPatchLabel(patch), (prev) => ({
+        ...prev,
+        content: { ...prev.content, ...patch },
+      }));
+    },
+    [history.recordDebounced]
   );
+
   const updatePostState = useCallback(
-    (patch: Partial<PostStudioState>) => setPostState((prev) => ({ ...prev, ...patch })),
-    []
+    (patch: Partial<PostStudioState>) => {
+      if ('mobileScrollOffset' in patch && typeof patch.mobileScrollOffset === 'number') {
+        setMobileScrollOffset(patch.mobileScrollOffset);
+      }
+      const { mobileScrollOffset: _scroll, ...trackedPatch } = patch;
+      if (Object.keys(trackedPatch).length === 0) return;
+
+      const isTextEdit =
+        Object.keys(trackedPatch).length === 1 &&
+        ('postText' in trackedPatch || 'postTime' in trackedPatch);
+
+      if (isTextEdit) {
+        const label = 'postTime' in trackedPatch ? 'Edit Post Time' : 'Edit Post Copy';
+        history.recordDebounced(label, (prev) => ({
+          ...prev,
+          postState: { ...prev.postState, ...trackedPatch },
+        }));
+        return;
+      }
+
+      let label = 'Update Post';
+      if ('carouselMode' in trackedPatch) {
+        label =
+          trackedPatch.carouselMode === 'legacy-grid'
+            ? 'Switch to Legacy Grid'
+            : 'Switch to 2026 Carousel';
+      } else if ('format' in trackedPatch) {
+        label = 'Switch Post Format';
+      } else if ('lengthMode' in trackedPatch) {
+        label = 'Change Post Length';
+      } else if ('liquidGlassEnabled' in trackedPatch || 'liquidGlassMode' in trackedPatch) {
+        label = 'Update Liquid Glass Bar';
+      } else if ('articleReaderView' in trackedPatch) {
+        label = 'Toggle Article View';
+      } else if ('activeSlideIndex' in trackedPatch) {
+        // Pure slide browsing shouldn't pollute Undo history
+        history.replacePresent((prev) => ({
+          ...prev,
+          postState: { ...prev.postState, ...trackedPatch },
+        }));
+        return;
+      }
+
+      history.commit(label, (prev) => ({
+        ...prev,
+        postState: { ...prev.postState, ...trackedPatch },
+      }));
+    },
+    [history.commit, history.recordDebounced, history.replacePresent]
   );
-  const updateArticle = useCallback((patch: Partial<ArticleData>) => {
-    if ('coverUrl' in patch) didEditPostMediaRef.current = true;
-    setPostState((prev) => ({ ...prev, article: { ...prev.article, ...patch } }));
-  }, []);
-  const updateLinkCard = useCallback((patch: Partial<LinkCardData>) => {
-    if ('imageUrl' in patch) didEditPostMediaRef.current = true;
-    setPostState((prev) => ({ ...prev, linkCard: { ...prev.linkCard, ...patch } }));
-  }, []);
-  const updateQuotePost = useCallback((patch: Partial<QuotePostData>) => {
-    if ('imageUrl' in patch) didEditPostMediaRef.current = true;
-    setPostState((prev) => ({ ...prev, quotePost: { ...prev.quotePost, ...patch } }));
-  }, []);
+
+  const updateArticle = useCallback(
+    (patch: Partial<ArticleData>) => {
+      if ('coverUrl' in patch) didEditPostMediaRef.current = true;
+      history.recordDebounced('Edit Article', (prev) => ({
+        ...prev,
+        postState: {
+          ...prev.postState,
+          article: { ...prev.postState.article, ...patch },
+        },
+      }));
+    },
+    [history.recordDebounced]
+  );
+
+  const updateLinkCard = useCallback(
+    (patch: Partial<LinkCardData>) => {
+      if ('imageUrl' in patch) didEditPostMediaRef.current = true;
+      const isToggle =
+        Object.keys(patch).length === 1 &&
+        ('enabled' in patch || 'showHeadlineStrip' in patch);
+      if (isToggle) {
+        history.commit('Toggle Link Card', (prev) => ({
+          ...prev,
+          postState: {
+            ...prev.postState,
+            linkCard: { ...prev.postState.linkCard, ...patch },
+          },
+        }));
+      } else {
+        history.recordDebounced('Edit Link Card', (prev) => ({
+          ...prev,
+          postState: {
+            ...prev.postState,
+            linkCard: { ...prev.postState.linkCard, ...patch },
+          },
+        }));
+      }
+    },
+    [history.commit, history.recordDebounced]
+  );
+
+  const updateQuotePost = useCallback(
+    (patch: Partial<QuotePostData>) => {
+      if ('imageUrl' in patch) didEditPostMediaRef.current = true;
+      const isToggle =
+        Object.keys(patch).length === 1 &&
+        ('enabled' in patch || 'verified' in patch);
+      if (isToggle) {
+        history.commit('Update Quote Post', (prev) => ({
+          ...prev,
+          postState: {
+            ...prev.postState,
+            quotePost: { ...prev.postState.quotePost, ...patch },
+          },
+        }));
+      } else {
+        history.recordDebounced('Edit Quote Post', (prev) => ({
+          ...prev,
+          postState: {
+            ...prev.postState,
+            quotePost: { ...prev.postState.quotePost, ...patch },
+          },
+        }));
+      }
+    },
+    [history.commit, history.recordDebounced]
+  );
+
   const updatePostMetrics = useCallback(
-    (patch: Partial<PostMetrics>) =>
-      setPostState((prev) => ({ ...prev, metrics: { ...prev.metrics, ...patch } })),
-    []
+    (patch: Partial<PostMetrics>) => {
+      history.recordDebounced('Edit Post Metrics', (prev) => ({
+        ...prev,
+        postState: {
+          ...prev.postState,
+          metrics: { ...prev.postState.metrics, ...patch },
+        },
+      }));
+    },
+    [history.recordDebounced]
   );
+
+  // Frame layout & theme overrides (wired to canvas transactions & discrete commits)
+  const handleFrameDragStart = useCallback(
+    (frameTitle: string) => {
+      history.beginTransaction(`Move ${frameTitle}`);
+    },
+    [history.beginTransaction]
+  );
+
+  const handleFrameDragMove = useCallback(
+    (frameId: CanvasFrameId, pos: Point) => {
+      history.previewTransaction((prev) => ({
+        ...prev,
+        framePositions: { ...prev.framePositions, [frameId]: pos },
+      }));
+    },
+    [history.previewTransaction]
+  );
+
+  const handleFrameDragEnd = useCallback(() => {
+    history.endTransaction((before, after) =>
+      framePositionsEqual(before.framePositions, after.framePositions)
+    );
+  }, [history.endTransaction]);
+
+  const handleSetFrameThemeOverride = useCallback(
+    (frameId: CanvasFrameId, frameTitle: string, nextTheme: XTheme | undefined) => {
+      history.commit(`Set ${frameTitle} Theme`, (prev) => {
+        if (prev.frameThemeOverrides[frameId] === nextTheme) return prev;
+        return {
+          ...prev,
+          frameThemeOverrides: {
+            ...prev.frameThemeOverrides,
+            [frameId]: nextTheme,
+          },
+        };
+      });
+    },
+    [history.commit]
+  );
+
+  const handleCompareModeChange = useCallback(
+    (mode: 'A' | 'B') => {
+      history.commit(`Switch Variant ${mode}`, (prev) =>
+        prev.compareMode === mode ? prev : { ...prev, compareMode: mode }
+      );
+    },
+    [history.commit]
+  );
+
+  const handleTidyLayout = useCallback(() => {
+    const defaults = getDefaultFramePositions();
+    if (framePositionsEqual(framePositions, defaults)) {
+      notify('Layout already tidy');
+      return;
+    }
+    history.commit('Tidy Layout', (prev) => ({
+      ...prev,
+      framePositions: defaults,
+    }));
+    notifyUndoable('Layout tidied');
+  }, [framePositions, history.commit, notify, notifyUndoable]);
 
   const handleAddCarouselFiles = useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
       if (list.length === 0) return;
-      const remaining = Math.max(0, 20 - postState.carouselSlides.length);
+      const remaining = Math.max(0, 20 - trackedPostState.carouselSlides.length);
       if (remaining === 0) {
         notify('Maximum 20 carousel slides reached');
         return;
@@ -623,17 +1023,23 @@ export default function App() {
           })
         );
         didEditPostMediaRef.current = true;
-        setPostState((prev) => ({
-          ...prev,
-          carouselSlides: [...prev.carouselSlides, ...loaded],
-          activeSlideIndex: prev.carouselSlides.length,
-        }));
+        history.commit(
+          loaded.length > 1 ? `Add ${loaded.length} Carousel Slides` : 'Add Carousel Slide',
+          (prev) => ({
+            ...prev,
+            postState: {
+              ...prev.postState,
+              carouselSlides: [...prev.postState.carouselSlides, ...loaded],
+              activeSlideIndex: prev.postState.carouselSlides.length,
+            },
+          })
+        );
         notify(`Added ${loaded.length} slide${loaded.length > 1 ? 's' : ''} to carousel`);
       } catch {
         notify('Could not read one or more slide images');
       }
     },
-    [notify, postState.carouselSlides.length]
+    [history.commit, notify, trackedPostState.carouselSlides.length]
   );
 
   const handleReplaceCarouselSlide = useCallback(
@@ -641,216 +1047,323 @@ export default function App() {
       try {
         const { url, width, height } = await readImageDimensions(file);
         didEditPostMediaRef.current = true;
-        setPostState((prev) => {
-          const next = [...prev.carouselSlides];
+        history.commit(`Replace Slide ${index + 1}`, (prev) => {
+          const next = [...prev.postState.carouselSlides];
           if (!next[index]) return prev;
           next[index] = { ...next[index], url, name: file.name, width, height };
-          return { ...prev, carouselSlides: next };
+          return {
+            ...prev,
+            postState: { ...prev.postState, carouselSlides: next },
+          };
         });
         notify(`Slide ${String(index + 1).padStart(2, '0')} replaced`);
       } catch {
         notify('Could not read replacement slide image');
       }
     },
-    [notify]
+    [history.commit, notify]
   );
 
   const handleDeleteCarouselSlide = useCallback(
     (index: number) => {
       didEditPostMediaRef.current = true;
-      setPostState((prev) => {
-        if (prev.carouselSlides.length <= 2) return prev;
-        const next = prev.carouselSlides.filter((_, idx) => idx !== index);
+      history.commit(`Delete Slide ${index + 1}`, (prev) => {
+        if (prev.postState.carouselSlides.length <= 2) return prev;
+        const next = prev.postState.carouselSlides.filter((_, idx) => idx !== index);
         return {
           ...prev,
-          carouselSlides: next,
-          activeSlideIndex: Math.min(prev.activeSlideIndex, next.length - 1),
+          postState: {
+            ...prev.postState,
+            carouselSlides: next,
+            activeSlideIndex: Math.min(prev.postState.activeSlideIndex, next.length - 1),
+          },
         };
       });
-      notify('Slide removed');
+      notifyUndoable('Slide removed');
     },
-    [notify]
+    [history.commit, notifyUndoable]
   );
 
-  const handleReorderCarouselSlides = useCallback((fromIndex: number, toIndex: number) => {
-    didEditPostMediaRef.current = true;
-    setPostState((prev) => {
-      const next = [...prev.carouselSlides];
-      const [moved] = next.splice(fromIndex, 1);
-      if (!moved) return prev;
-      next.splice(toIndex, 0, moved);
-      return { ...prev, carouselSlides: next, activeSlideIndex: toIndex };
-    });
-  }, []);
+  const handleReorderCarouselSlides = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      if (fromIndex === toIndex) return;
+      didEditPostMediaRef.current = true;
+      history.commit('Reorder Carousel Slides', (prev) => {
+        const next = [...prev.postState.carouselSlides];
+        const [moved] = next.splice(fromIndex, 1);
+        if (!moved) return prev;
+        next.splice(toIndex, 0, moved);
+        return {
+          ...prev,
+          postState: {
+            ...prev.postState,
+            carouselSlides: next,
+            activeSlideIndex: toIndex,
+          },
+        };
+      });
+    },
+    [history.commit]
+  );
 
   const handleUploadSingleMedia = useCallback(
     async (file: File) => {
       try {
         const { url, width, height } = await readImageDimensions(file);
         didEditPostMediaRef.current = true;
-        setPostState((prev) => ({
+        history.commit('Upload Post Media', (prev) => ({
           ...prev,
-          singleMedia: { ...prev.singleMedia, url, name: file.name, width, height },
+          postState: {
+            ...prev.postState,
+            singleMedia: { ...prev.postState.singleMedia, url, name: file.name, width, height },
+          },
         }));
         notify('Single media image updated');
       } catch {
         notify('Could not read media image');
       }
     },
-    [notify]
+    [history.commit, notify]
   );
 
   const handleUploadArticleCover = useCallback(
     async (file: File) => {
       try {
         const { url, width, height } = await readImageDimensions(file);
-        updateArticle({
-          coverUrl: url,
-          coverName: file.name,
-          coverWidth: width,
-          coverHeight: height,
-        });
+        didEditPostMediaRef.current = true;
+        history.commit('Upload Article Cover', (prev) => ({
+          ...prev,
+          postState: {
+            ...prev.postState,
+            article: {
+              ...prev.postState.article,
+              coverUrl: url,
+              coverName: file.name,
+              coverWidth: width,
+              coverHeight: height,
+            },
+          },
+        }));
         notify('Article cover updated');
       } catch {
         notify('Could not read cover image');
       }
     },
-    [notify, updateArticle]
+    [history.commit, notify]
   );
 
   const handleUploadLinkImage = useCallback(
     async (file: File) => {
       try {
         const { url } = await readImageDimensions(file);
-        updateLinkCard({ imageUrl: url, imageName: file.name });
+        didEditPostMediaRef.current = true;
+        history.commit('Upload Link Card Image', (prev) => ({
+          ...prev,
+          postState: {
+            ...prev.postState,
+            linkCard: {
+              ...prev.postState.linkCard,
+              imageUrl: url,
+              imageName: file.name,
+            },
+          },
+        }));
         notify('Link card image updated');
       } catch {
         notify('Could not read link card image');
       }
     },
-    [notify, updateLinkCard]
+    [history.commit, notify]
   );
 
   const handleUploadQuoteImage = useCallback(
     async (file: File) => {
       try {
         const { url } = await readImageDimensions(file);
-        updateQuotePost({ imageUrl: url, imageName: file.name });
+        didEditPostMediaRef.current = true;
+        history.commit('Upload Quote Thumbnail', (prev) => ({
+          ...prev,
+          postState: {
+            ...prev.postState,
+            quotePost: {
+              ...prev.postState.quotePost,
+              imageUrl: url,
+              imageName: file.name,
+            },
+          },
+        }));
         notify('Quote thumbnail updated');
       } catch {
         notify('Could not read quote thumbnail');
       }
     },
-    [notify, updateQuotePost]
+    [history.commit, notify]
   );
 
   const handleUploadPfp = useCallback(
     async (file: File) => {
       try {
         const { url, width, height } = await readImageDimensions(file);
-        updateMedia({
-          pfpUrl: url,
-          pfpName: file.name,
-          pfpSample: 'custom',
-          pfpWidth: width,
-          pfpHeight: height,
-          pfpZoom: 1,
-          pfpPanX: 0,
-          pfpPanY: 0,
-        });
+        didEditMediaRef.current = true;
+        history.commit('Upload Avatar', (prev) => ({
+          ...prev,
+          media: {
+            ...prev.media,
+            pfpUrl: url,
+            pfpName: file.name,
+            pfpSample: 'custom',
+            pfpWidth: width,
+            pfpHeight: height,
+            pfpZoom: 1,
+            pfpPanX: 0,
+            pfpPanY: 0,
+          },
+        }));
         notify('Avatar synced across canvas');
       } catch {
         notify('Could not read uploaded avatar image');
       }
     },
-    [notify, updateMedia]
+    [history.commit, notify]
   );
 
   const handleUploadBanner = useCallback(
     async (file: File) => {
       try {
         const { url, width, height } = await readImageDimensions(file);
-        updateMedia({
-          bannerUrl: url,
-          bannerName: file.name,
-          bannerIsCustom: true,
-          bannerWidth: width,
-          bannerHeight: height,
-          bannerZoom: 1,
-          bannerPanX: 0,
-          bannerPanY: 0,
-        });
+        didEditMediaRef.current = true;
+        history.commit('Upload Banner', (prev) => ({
+          ...prev,
+          media: {
+            ...prev.media,
+            bannerUrl: url,
+            bannerName: file.name,
+            bannerIsCustom: true,
+            bannerWidth: width,
+            bannerHeight: height,
+            bannerZoom: 1,
+            bannerPanX: 0,
+            bannerPanY: 0,
+          },
+        }));
         notify('Banner updated live');
       } catch {
         notify('Could not read uploaded banner image');
       }
     },
-    [notify, updateMedia]
+    [history.commit, notify]
   );
 
   const handleUploadPostImage = useCallback(
     async (file: File) => {
       try {
         const { url } = await readImageDimensions(file);
-        updateMedia({ postImageUrl: url, postImageName: file.name });
+        didEditMediaRef.current = true;
+        history.commit('Upload Feed Image', (prev) => ({
+          ...prev,
+          media: {
+            ...prev.media,
+            postImageUrl: url,
+            postImageName: file.name,
+          },
+        }));
         notify('Attached to feed post');
       } catch {
         notify('Could not read attachment image');
       }
     },
-    [notify, updateMedia]
+    [history.commit, notify]
   );
 
   const handleSelectSampleAvatar = useCallback(
     (key: AvatarSampleKey) => {
       const sample = SAMPLE_AVATARS[key];
-      updateMedia({
+      didEditMediaRef.current = true;
+      history.commit('Switch Sample Avatar', (prev) => ({
+        ...prev,
+        media: {
+          ...prev.media,
+          pfpUrl: sample.url,
+          pfpName: `sample-${key}.svg`,
+          pfpSample: key,
+          pfpWidth: sample.width,
+          pfpHeight: sample.height,
+          pfpZoom: 1,
+          pfpPanX: 0,
+          pfpPanY: 0,
+        },
+      }));
+    },
+    [history.commit]
+  );
+
+  const handleRevertPfp = useCallback(() => {
+    const sample = SAMPLE_AVATARS.default;
+    didEditMediaRef.current = true;
+    history.commit('Reset Avatar', (prev) => ({
+      ...prev,
+      media: {
+        ...prev.media,
         pfpUrl: sample.url,
-        pfpName: `sample-${key}.svg`,
-        pfpSample: key,
+        pfpName: 'default-profile.svg',
+        pfpSample: 'default',
         pfpWidth: sample.width,
         pfpHeight: sample.height,
         pfpZoom: 1,
         pfpPanX: 0,
         pfpPanY: 0,
-      });
-    },
-    [updateMedia]
-  );
-
-  const handleRevertPfp = useCallback(() => {
-    handleSelectSampleAvatar('default');
-    notify('Avatar reset');
-  }, [handleSelectSampleAvatar, notify]);
+      },
+    }));
+    notifyUndoable('Avatar reset');
+  }, [history.commit, notifyUndoable]);
 
   const handleRevertBanner = useCallback(() => {
-    updateMedia({
-      bannerUrl: DEFAULT_BANNER_URL,
-      bannerName: 'default-banner.svg',
-      bannerIsCustom: false,
-      bannerWidth: 1500,
-      bannerHeight: 500,
-      bannerZoom: 1,
-      bannerPanX: 0,
-      bannerPanY: 0,
-    });
-    notify('Banner reset');
-  }, [notify, updateMedia]);
+    didEditMediaRef.current = true;
+    history.commit('Reset Banner', (prev) => ({
+      ...prev,
+      media: {
+        ...prev.media,
+        bannerUrl: DEFAULT_BANNER_URL,
+        bannerName: 'default-banner.svg',
+        bannerIsCustom: false,
+        bannerWidth: 1500,
+        bannerHeight: 500,
+        bannerZoom: 1,
+        bannerPanX: 0,
+        bannerPanY: 0,
+      },
+    }));
+    notifyUndoable('Banner reset');
+  }, [history.commit, notifyUndoable]);
 
   const handleRemovePostImage = useCallback(() => {
-    updateMedia({ postImageUrl: null, postImageName: null });
-    notify('Feed image removed');
-  }, [notify, updateMedia]);
+    didEditMediaRef.current = true;
+    history.commit('Remove Feed Image', (prev) => ({
+      ...prev,
+      media: {
+        ...prev.media,
+        postImageUrl: null,
+        postImageName: null,
+      },
+    }));
+    notifyUndoable('Feed image removed');
+  }, [history.commit, notifyUndoable]);
 
   const handleResetIdentity = useCallback(() => {
-    setIdentity(DEFAULT_PROFILE_IDENTITY);
-    notify('Profile identity reset');
-  }, [notify]);
+    history.commit('Reset Profile Identity', (prev) => ({
+      ...prev,
+      identity: DEFAULT_PROFILE_IDENTITY,
+    }));
+    notifyUndoable('Profile identity reset');
+  }, [history.commit, notifyUndoable]);
 
   const handleResetContent = useCallback(() => {
-    setContent(DEFAULT_SAMPLE_CONTENT);
-    notify('Sample content reset');
-  }, [notify]);
+    history.commit('Reset Sample Content', (prev) => ({
+      ...prev,
+      content: DEFAULT_SAMPLE_CONTENT,
+    }));
+    notifyUndoable('Sample content reset');
+  }, [history.commit, notifyUndoable]);
 
   const handleResetAll = useCallback(() => {
     didEditMediaRef.current = true;
@@ -859,20 +1372,20 @@ export default function App() {
     setDeviceFilter('all');
     setViewFilter('all');
     setShowSafeZones(false);
-    setMedia(createDefaultMedia());
-    setIdentity(DEFAULT_PROFILE_IDENTITY);
-    setContent(DEFAULT_SAMPLE_CONTENT);
-    setPostState(createDefaultPostStudio());
+    setMobileScrollOffset(0);
+    // Keep pre-reset snapshot on the Undo stack so accidental resets are fully recoverable!
+    history.commit('Reset Defaults', () => createDefaultDocument());
     try {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(POST_FORMAT_STORAGE_KEY);
+      localStorage.removeItem(CANVAS_LAYOUT_STORAGE_KEY);
     } catch {
       // Ignore
     }
     void deleteIdbValue(IDB_MEDIA_KEY);
     void deleteIdbValue(IDB_POST_MEDIA_KEY);
-    notify('All settings reset');
-  }, [notify]);
+    notifyUndoable('Reset to defaults');
+  }, [history.commit, notifyUndoable]);
 
   return (
     <>
@@ -881,7 +1394,7 @@ export default function App() {
           media={media}
           identity={identity}
           content={content}
-          postState={postState}
+          postState={fullPostState}
           initialTheme={theme}
           onOpenStudio={() => navigate('/studio')}
           onOpenPosts={() => navigate('/studio?mode=posts')}
@@ -894,10 +1407,28 @@ export default function App() {
           defaultMedia={defaultMedia}
           identity={identity}
           content={content}
-          postState={postState}
+          postState={fullPostState}
+          framePositions={framePositions}
+          frameThemeOverrides={frameThemeOverrides}
+          compareMode={compareMode}
           theme={theme}
           showSafeZones={showSafeZones}
           diagnostics={diagnostics}
+          canUndo={history.canUndo}
+          canRedo={history.canRedo}
+          undoLabel={history.undoLabel}
+          redoLabel={history.redoLabel}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onFlushPendingHistory={history.flushPending}
+          onFrameDragStart={handleFrameDragStart}
+          onFrameDragMove={handleFrameDragMove}
+          onFrameDragEnd={handleFrameDragEnd}
+          onSetFrameThemeOverride={handleSetFrameThemeOverride}
+          onCompareModeChange={handleCompareModeChange}
+          onTidyLayout={handleTidyLayout}
+          onMediaSliderStart={handleMediaSliderStart}
+          onMediaSliderEnd={handleMediaSliderEnd}
           onGoHome={() => navigate('/')}
           onThemeChange={setTheme}
           onToggleSafeZones={() => setShowSafeZones((s) => !s)}
@@ -931,7 +1462,11 @@ export default function App() {
           onNotify={notify}
         />
       )}
-      <Toast message={toast} />
+      <Toast
+        message={toast?.message ?? null}
+        actionLabel={toast?.undoable ? 'Undo' : undefined}
+        onAction={toast?.undoable ? handleUndo : undefined}
+      />
     </>
   );
 }

@@ -68,6 +68,8 @@ interface CanvasDockPopoversProps {
   onResetIdentity: () => void;
   onResetContent: () => void;
   onFocusPostFormat: (format: PostFormatId) => void;
+  onMediaSliderStart?: (label: string) => void;
+  onMediaSliderEnd?: () => void;
 }
 
 function MiniSwitch({
@@ -138,6 +140,8 @@ export function CanvasDockPopovers({
   onResetIdentity,
   onResetContent,
   onFocusPostFormat,
+  onMediaSliderStart,
+  onMediaSliderEnd,
 }: CanvasDockPopoversProps) {
   const pfpInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
@@ -306,6 +310,8 @@ export function CanvasDockPopovers({
                 displayValue={`${Math.round(media.pfpZoom * 100)}%`}
                 onChange={(pfpZoom) => onMediaChange({ pfpZoom })}
                 onReset={media.pfpZoom !== 1 ? () => onMediaChange({ pfpZoom: 1 }) : undefined}
+                onDragStart={() => onMediaSliderStart?.('Zoom Avatar')}
+                onDragEnd={onMediaSliderEnd}
               />
               <div className="grid grid-cols-2 gap-3">
                 <SliderRow
@@ -316,6 +322,8 @@ export function CanvasDockPopovers({
                   step={1}
                   displayValue={`${media.pfpPanX}%`}
                   onChange={(pfpPanX) => onMediaChange({ pfpPanX })}
+                  onDragStart={() => onMediaSliderStart?.('Pan Avatar')}
+                  onDragEnd={onMediaSliderEnd}
                 />
                 <SliderRow
                   label="Y"
@@ -325,6 +333,8 @@ export function CanvasDockPopovers({
                   step={1}
                   displayValue={`${media.pfpPanY}%`}
                   onChange={(pfpPanY) => onMediaChange({ pfpPanY })}
+                  onDragStart={() => onMediaSliderStart?.('Pan Avatar')}
+                  onDragEnd={onMediaSliderEnd}
                 />
               </div>
             </section>
@@ -389,6 +399,8 @@ export function CanvasDockPopovers({
                 displayValue={`${Math.round(media.bannerZoom * 100)}%`}
                 onChange={(bannerZoom) => onMediaChange({ bannerZoom })}
                 onReset={media.bannerZoom !== 1 ? () => onMediaChange({ bannerZoom: 1 }) : undefined}
+                onDragStart={() => onMediaSliderStart?.('Zoom Banner')}
+                onDragEnd={onMediaSliderEnd}
               />
               <div className="grid grid-cols-2 gap-3">
                 <SliderRow
@@ -399,6 +411,8 @@ export function CanvasDockPopovers({
                   step={1}
                   displayValue={`${media.bannerPanX}%`}
                   onChange={(bannerPanX) => onMediaChange({ bannerPanX })}
+                  onDragStart={() => onMediaSliderStart?.('Pan Banner')}
+                  onDragEnd={onMediaSliderEnd}
                 />
                 <SliderRow
                   label="Y"
@@ -408,6 +422,8 @@ export function CanvasDockPopovers({
                   step={1}
                   displayValue={`${media.bannerPanY}%`}
                   onChange={(bannerPanY) => onMediaChange({ bannerPanY })}
+                  onDragStart={() => onMediaSliderStart?.('Pan Banner')}
+                  onDragEnd={onMediaSliderEnd}
                 />
               </div>
             </section>

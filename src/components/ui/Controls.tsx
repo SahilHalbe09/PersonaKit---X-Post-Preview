@@ -85,6 +85,8 @@ interface SliderRowProps {
   displayValue: string;
   onChange: (value: number) => void;
   onReset?: () => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
 }
 
 export function SliderRow({
@@ -96,6 +98,8 @@ export function SliderRow({
   displayValue,
   onChange,
   onReset,
+  onDragStart,
+  onDragEnd,
 }: SliderRowProps) {
   return (
     <div className="space-y-1.5">
@@ -122,6 +126,11 @@ export function SliderRow({
         max={max}
         step={step}
         value={value}
+        onPointerDown={onDragStart}
+        onPointerUp={onDragEnd}
+        onPointerCancel={onDragEnd}
+        onBlur={onDragEnd}
+        onKeyUp={onDragEnd}
         onChange={(e) => onChange(parseFloat(e.target.value))}
         className="xs-slider"
         aria-label={label}
@@ -130,15 +139,40 @@ export function SliderRow({
   );
 }
 
-export function Toast({ message }: { message: string | null }) {
+export function Toast({
+  message,
+  actionLabel,
+  onAction,
+}: {
+  message: string | null;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
   if (!message) return null;
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 left-1/2 z-[120] -translate-x-1/2 rounded-[8px] border border-[#27272A] bg-[#121215] px-3.5 py-2 text-[12px] font-medium text-[#FAFAFA] transition-opacity duration-150"
+      data-canvas-hud="true"
+      className={`fixed z-[120] flex items-center gap-2.5 rounded-[10px] border border-[#27272E] bg-[#111114]/95 px-3.5 py-2 text-[12px] font-medium text-[#FAFAFA] shadow-2xl backdrop-blur-md transition-opacity duration-150 ${
+        actionLabel && onAction
+          ? 'bottom-16 left-3 lg:bottom-4 lg:left-4'
+          : 'bottom-16 left-1/2 -translate-x-1/2 sm:bottom-20'
+      }`}
     >
-      {message}
+      <span>{message}</span>
+      {actionLabel && onAction && (
+        <>
+          <span className="h-3.5 w-px bg-[#27272E]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={onAction}
+            className="rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold text-[#FAFAFA] transition-colors hover:bg-[#222227]"
+          >
+            {actionLabel}
+          </button>
+        </>
+      )}
     </div>
   );
 }

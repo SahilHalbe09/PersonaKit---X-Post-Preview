@@ -21,10 +21,12 @@ import {
   Moon,
   MousePointer2,
   Plus,
+  Redo2,
   RotateCcw,
   Scan,
   Sun,
   Sunset,
+  Undo2,
   Upload,
   X,
 } from 'lucide-react';
@@ -77,6 +79,7 @@ import {
   type CanvasSectionId,
   type Point,
 } from './canvasLayout';
+import { isMacPlatform } from '../../hooks/useStudioHistory';
 
 type CanvasTool = 'select' | 'hand';
 type CameraTab = 'all' | CanvasSectionId;
@@ -94,9 +97,31 @@ interface InfiniteCanvasStudioProps {
   identity: ProfileIdentity;
   content: SampleContent;
   postState: PostStudioState;
+  framePositions: Record<CanvasFrameId, Point>;
+  frameThemeOverrides: Partial<Record<CanvasFrameId, XTheme>>;
+  compareMode: 'A' | 'B';
   theme: XTheme;
   showSafeZones: boolean;
   diagnostics: EdgeDiagnostics;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  onUndo: () => boolean;
+  onRedo: () => boolean;
+  onFlushPendingHistory: () => void;
+  onFrameDragStart: (frameTitle: string) => void;
+  onFrameDragMove: (frameId: CanvasFrameId, pos: Point) => void;
+  onFrameDragEnd: () => void;
+  onSetFrameThemeOverride: (
+    frameId: CanvasFrameId,
+    frameTitle: string,
+    nextTheme: XTheme | undefined
+  ) => void;
+  onCompareModeChange: (mode: 'A' | 'B') => void;
+  onTidyLayout: () => void;
+  onMediaSliderStart: (label: string) => void;
+  onMediaSliderEnd: () => void;
   onGoHome: () => void;
   onThemeChange: (theme: XTheme) => void;
   onToggleSafeZones: () => void;
@@ -130,24 +155,9 @@ interface InfiniteCanvasStudioProps {
   onNotify: (msg: string) => void;
 }
 
-const CANVAS_LAYOUT_STORAGE_KEY = 'xstage_canvas_layout_v1';
-
-interface PersistedCanvasLayout {
-  framePositions?: Partial<Record<CanvasFrameId, Point>>;
-  frameThemeOverrides?: Partial<Record<CanvasFrameId, XTheme>>;
-}
-
-function loadCanvasLayout(): PersistedCanvasLayout {
-  try {
-    const raw = localStorage.getItem(CANVAS_LAYOUT_STORAGE_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw) as PersistedCanvasLayout;
-  } catch {
-    return {};
-  }
-}
-
 const SHORTCUTS = [
+  { keys: '⌘Z / Ctrl+Z', label: 'Undo' },
+  { keys: '⌘⇧Z / Ctrl+Y', label: 'Redo' },
   { keys: 'V / H', label: 'Select / Hand tool' },
   { keys: 'Space + Drag', label: 'Temporary pan' },
   { keys: 'Scroll', label: 'Pan X & Y' },
@@ -197,9 +207,27 @@ export function InfiniteCanvasStudio({
   identity,
   content,
   postState,
+  framePositions,
+  frameThemeOverrides,
+  compareMode,
   theme,
   showSafeZones,
   diagnostics,
+  canUndo,
+  canRedo,
+  undoLabel,
+  redoLabel,
+  onUndo,
+  onRedo,
+  onFlushPendingHistory,
+  onFrameDragStart,
+  onFrameDragMove,
+  onFrameDragEnd,
+  onSetFrameThemeOverride,
+  onCompareModeChange,
+  onTidyLayout,
+  onMediaSliderStart,
+  onMediaSliderEnd,
   onGoHome,
   onThemeChange,
   onToggleSafeZones,
@@ -232,6 +260,7 @@ export function InfiniteCanvasStudio({
   onResetAll,
   onNotify,
 }: InfiniteCanvasStudioProps) {
+  const isMac = useMemo(() => isMacPlatform(), []);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const frameElRefs = useRef<Partial<Record<CanvasFrameId, HTMLDivElement | null>>>({});
   const exportBtnRef = useRef<HTMLDivElement | null>(null);
@@ -240,48 +269,25 @@ export function InfiniteCanvasStudio({
   const dragDepthRef = useRef(0);
   const animTimerRef = useRef<number | null>(null);
 
-  // Camera state
+  // Camera state (never tracked in Undo history)
   const [camera, setCamera] = useState({ panX: 40, panY: 80, zoom: 0.65 });
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
   const [cameraAnimating, setCameraAnimating] = useState(false);
 
-  // Frame layout & measurement (hydrated from localStorage)
-  const initialLayoutRef = useRef<PersistedCanvasLayout | null>(null);
-  if (initialLayoutRef.current === null) {
-    initialLayoutRef.current = loadCanvasLayout();
-  }
-  const [framePositions, setFramePositions] = useState<Record<CanvasFrameId, Point>>(() => ({
-    ...getDefaultFramePositions(),
-    ...(initialLayoutRef.current?.framePositions ?? {}),
-  }));
+  // Frame height measurements & UI state
   const [measuredHeights, setMeasuredHeights] = useState<Partial<Record<CanvasFrameId, number>>>({});
   const [tidyAnimating, setTidyAnimating] = useState(false);
 
-  // Interactive states
+  // Interactive states (never tracked in Undo history)
   const [tool, setTool] = useState<CanvasTool>('select');
   const [spaceDown, setSpaceDown] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [selectedFrameId, setSelectedFrameId] = useState<CanvasFrameId | null>(null);
-  const [frameThemeOverrides, setFrameThemeOverrides] = useState<
-    Partial<Record<CanvasFrameId, XTheme>>
-  >(() => initialLayoutRef.current?.frameThemeOverrides ?? {});
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        CANVAS_LAYOUT_STORAGE_KEY,
-        JSON.stringify({ framePositions, frameThemeOverrides })
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [framePositions, frameThemeOverrides]);
   const [activeCameraTab, setActiveCameraTab] = useState<CameraTab>(
     initialMode === 'post-formats' ? 'posts' : 'identity'
   );
   const [openPopover, setOpenPopover] = useState<DockPopoverId | null>(null);
-  const [compareMode, setCompareMode] = useState<'A' | 'B'>('A');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -469,13 +475,12 @@ export function InfiniteCanvasStudio({
     }
   }, [initialMode, sectionBoundsMap]);
 
-  // Smooth Tidy Layout back to organized Figma section grid
+  // Smooth Tidy Layout back to organized Figma section grid (1 undoable step)
   const handleTidyLayout = useCallback(() => {
     setTidyAnimating(true);
-    setFramePositions(getDefaultFramePositions());
+    onTidyLayout();
     window.setTimeout(() => setTidyAnimating(false), 380);
-    onNotify('Layout tidied');
-  }, [onNotify]);
+  }, [onTidyLayout]);
 
   // Non-passive wheel listener for smooth pan + true cursor-anchored zoom
   useEffect(() => {
@@ -537,6 +542,22 @@ export function InfiniteCanvasStudio({
       }
 
       if (typing) return;
+
+      // Cross-platform global Studio Undo / Redo (skipped when inside text inputs)
+      const mod = isMac ? e.metaKey : e.ctrlKey || e.metaKey;
+      const lowerKey = e.key.toLowerCase();
+      if (mod && !e.altKey) {
+        if (lowerKey === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          onUndo();
+          return;
+        }
+        if ((lowerKey === 'z' && e.shiftKey) || (!isMac && lowerKey === 'y')) {
+          e.preventDefault();
+          onRedo();
+          return;
+        }
+      }
 
       if (e.code === 'Space' && !e.repeat) {
         if (
@@ -608,7 +629,10 @@ export function InfiniteCanvasStudio({
       setSpaceDown(false);
       setIsPanning(false);
       panDragRef.current = null;
-      frameDragRef.current = null;
+      if (frameDragRef.current) {
+        frameDragRef.current = null;
+        onFrameDragEnd();
+      }
       pendingTouchPanRef.current = null;
       pinchRef.current = null;
       touchPointersRef.current.clear();
@@ -624,7 +648,18 @@ export function InfiniteCanvasStudio({
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onBlur);
     };
-  }, [fitAll, fitFrame, onToggleSafeZones, resetZoom100, selectedFrameId, stepZoom]);
+  }, [fitAll, fitFrame, isMac, onFrameDragEnd, onRedo, onToggleSafeZones, onUndo, resetZoom100, selectedFrameId, stepZoom]);
+
+  // Flush any pending debounced text edits immediately when leaving an input/editor
+  useEffect(() => {
+    const onFocusOut = (e: FocusEvent) => {
+      if (isTypingTarget(e.target)) {
+        onFlushPendingHistory();
+      }
+    };
+    document.addEventListener('focusout', onFocusOut);
+    return () => document.removeEventListener('focusout', onFocusOut);
+  }, [onFlushPendingHistory]);
 
   // Smart Image Import (aspect-ratio auto-route + 1-click reassign toast)
   const smartImportImage = useCallback(
@@ -656,6 +691,8 @@ export function InfiniteCanvasStudio({
 
   const reassignSmartImport = (target: SmartImportNotice['assigned']) => {
     if (!smartImport) return;
+    // Revert the auto-routed step first so Cmd/Ctrl+Z still undoes the entire paste in one press
+    onUndo();
     if (target === 'avatar') {
       onUploadPfp(smartImport.file);
       onNotify('Reassigned to Avatar');
@@ -800,7 +837,10 @@ export function InfiniteCanvasStudio({
       if (touchPointersRef.current.size === 2) {
         // Switch cleanly to 2-finger pinch-to-zoom + pan
         panDragRef.current = null;
-        frameDragRef.current = null;
+        if (frameDragRef.current) {
+          frameDragRef.current = null;
+          onFrameDragEnd();
+        }
         pendingTouchPanRef.current = null;
         const pts = Array.from(touchPointersRef.current.values());
         const rect = e.currentTarget.getBoundingClientRect();
@@ -904,7 +944,10 @@ export function InfiniteCanvasStudio({
         if (!pending.started && Math.hypot(dx, dy) >= 6) {
           pending.started = true;
           suppressTouchClickRef.current = true;
-          frameDragRef.current = null;
+          if (frameDragRef.current) {
+            frameDragRef.current = null;
+            onFrameDragEnd();
+          }
           setCameraAnimating(false);
           setIsPanning(true);
         }
@@ -963,10 +1006,7 @@ export function InfiniteCanvasStudio({
       nextX = snappedX;
       nextY = snappedY;
 
-      setFramePositions((prev) => ({
-        ...prev,
-        [fd.frameId]: { x: nextX, y: nextY },
-      }));
+      onFrameDragMove(fd.frameId, { x: nextX, y: nextY });
     }
   };
 
@@ -1000,6 +1040,7 @@ export function InfiniteCanvasStudio({
     }
     if (frameDragRef.current && frameDragRef.current.pointerId === e.pointerId) {
       frameDragRef.current = null;
+      onFrameDragEnd();
     }
   };
 
@@ -1009,6 +1050,7 @@ export function InfiniteCanvasStudio({
     setSelectedFrameId(frameId);
     setTidyAnimating(false);
     const pos = framePositions[frameId];
+    onFrameDragStart(CANVAS_FRAME_MAP[frameId].title);
     viewportRef.current?.setPointerCapture(e.pointerId);
     frameDragRef.current = {
       frameId,
@@ -1018,6 +1060,15 @@ export function InfiniteCanvasStudio({
       originX: pos.x,
       originY: pos.y,
     };
+  };
+
+  const runDockHistoryAction = (fn: () => boolean) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && isTypingTarget(active)) {
+      active.blur();
+    }
+    onFlushPendingHistory();
+    fn();
   };
 
   // Export handlers (always unscaled 1:1 × 2x!)
@@ -1412,10 +1463,11 @@ export function InfiniteCanvasStudio({
                       type="button"
                       title={opt === 'sync' ? 'Sync with global theme' : `Override: ${opt}`}
                       onClick={() =>
-                        setFrameThemeOverrides((prev) => ({
-                          ...prev,
-                          [selectedFrameId]: opt === 'sync' ? undefined : opt,
-                        }))
+                        onSetFrameThemeOverride(
+                          selectedFrameId,
+                          selectedFrameMeta.title,
+                          opt === 'sync' ? undefined : opt
+                        )
                       }
                       className={`xs-ui-caption inline-flex h-6 items-center gap-1 rounded-[6px] px-2 font-medium capitalize transition-colors ${
                         active
@@ -1640,7 +1692,7 @@ export function InfiniteCanvasStudio({
             postState={postState}
             diagnostics={diagnostics}
             onClose={() => setOpenPopover(null)}
-            onCompareModeChange={setCompareMode}
+            onCompareModeChange={onCompareModeChange}
             onMediaChange={onMediaChange}
             onIdentityChange={onIdentityChange}
             onContentChange={onContentChange}
@@ -1666,11 +1718,13 @@ export function InfiniteCanvasStudio({
             onResetIdentity={onResetIdentity}
             onResetContent={onResetContent}
             onFocusPostFormat={focusPostFormat}
+            onMediaSliderStart={onMediaSliderStart}
+            onMediaSliderEnd={onMediaSliderEnd}
           />
         )}
 
         <div
-          className="pointer-events-auto flex h-11 items-center gap-1 rounded-2xl border border-[#222227] bg-[#111114]/90 px-2 shadow-2xl backdrop-blur-md"
+          className="pointer-events-auto flex h-11 max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-2xl border border-[#222227] bg-[#111114]/90 px-1.5 shadow-2xl backdrop-blur-md sm:gap-1 sm:px-2"
           onPointerDown={(e) => e.stopPropagation()}
         >
           {/* Tool toggle: Select (V) | Hand (H) */}
@@ -1731,13 +1785,53 @@ export function InfiniteCanvasStudio({
           {compareMode === 'B' && (
             <button
               type="button"
-              onClick={() => setCompareMode('A')}
+              onClick={() => onCompareModeChange('A')}
               title="Showing default baseline B — click to return to your media A"
               className="xs-mono-tech ml-0.5 inline-flex h-6 items-center rounded-[6px] border border-amber-500/30 bg-amber-500/15 px-1.5 text-amber-300"
             >
               B
             </button>
           )}
+
+          <span className="mx-1 h-5 w-px bg-[#222227]" aria-hidden="true" />
+
+          {/* Undo / Redo */}
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={() => runDockHistoryAction(onUndo)}
+            title={
+              canUndo
+                ? `Undo${undoLabel ? ` ${undoLabel}` : ''} · ${isMac ? '⌘Z' : 'Ctrl+Z'}`
+                : `Undo · ${isMac ? '⌘Z' : 'Ctrl+Z'}`
+            }
+            aria-label={canUndo && undoLabel ? `Undo ${undoLabel}` : 'Undo'}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+              canUndo
+                ? 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                : 'cursor-not-allowed text-[#A1A1AA] opacity-35'
+            }`}
+          >
+            <Undo2 className="h-[15px] w-[15px]" strokeWidth={1.5} />
+          </button>
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={() => runDockHistoryAction(onRedo)}
+            title={
+              canRedo
+                ? `Redo${redoLabel ? ` ${redoLabel}` : ''} · ${isMac ? '⌘⇧Z' : 'Ctrl+Shift+Z'}`
+                : `Redo · ${isMac ? '⌘⇧Z' : 'Ctrl+Shift+Z'}`
+            }
+            aria-label={canRedo && redoLabel ? `Redo ${redoLabel}` : 'Redo'}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+              canRedo
+                ? 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                : 'cursor-not-allowed text-[#A1A1AA] opacity-35'
+            }`}
+          >
+            <Redo2 className="h-[15px] w-[15px]" strokeWidth={1.5} />
+          </button>
 
           <span className="mx-1 h-5 w-px bg-[#222227]" aria-hidden="true" />
 
@@ -1754,15 +1848,8 @@ export function InfiniteCanvasStudio({
           <button
             type="button"
             onClick={() => {
+              onFlushPendingHistory();
               onResetAll();
-              setFrameThemeOverrides({});
-              setFramePositions(getDefaultFramePositions());
-              setCompareMode('A');
-              try {
-                localStorage.removeItem(CANVAS_LAYOUT_STORAGE_KEY);
-              } catch {
-                // Ignore
-              }
             }}
             title="Reset defaults"
             aria-label="Reset defaults"
