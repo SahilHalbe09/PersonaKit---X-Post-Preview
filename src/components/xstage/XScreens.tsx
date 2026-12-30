@@ -201,8 +201,8 @@ export function InlineText({
     <span
       role="button"
       tabIndex={0}
-      title="Click to edit inline"
-      onClick={(e) => {
+      title="Double-click to edit inline"
+      onDoubleClick={(e) => {
         e.stopPropagation();
         setEditing(true);
       }}
@@ -282,8 +282,8 @@ export function InlineRichArea({
     <p
       role="button"
       tabIndex={0}
-      title="Click to edit inline"
-      onClick={(e) => {
+      title="Double-click to edit inline"
+      onDoubleClick={(e) => {
         e.stopPropagation();
         setEditing(true);
       }}
@@ -365,6 +365,7 @@ export function XAvatar({
             type="file"
             accept="image/png,image/jpeg,image/webp,image/svg+xml"
             className="hidden"
+            onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) onUploadPfp(f);
@@ -419,6 +420,7 @@ function XBannerImage({
             type="file"
             accept="image/png,image/jpeg,image/webp"
             className="hidden"
+            onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) onUploadBanner(f);
@@ -728,11 +730,11 @@ export function DesktopProfileScreen({
         <div className="flex gap-3">
           <XAvatar media={media} identity={identity} size={40} onUploadPfp={onUploadPfp} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-[14px]">
+            <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[14px]">
               <InlineText
                 value={identity.displayName}
                 onSave={onIdentityChange ? (displayName) => onIdentityChange({ displayName }) : undefined}
-                className="truncate font-bold"
+                className="font-bold whitespace-nowrap"
               />
               <VerifiedIcon
                 type={identity.verified}
@@ -744,8 +746,11 @@ export function DesktopProfileScreen({
                     : undefined
                 }
               />
-              <span className="truncate" style={{ color: p.muted }}>
-                @{identity.handle} · {content.tweetTime}
+              <span className="whitespace-nowrap" style={{ color: p.muted }}>
+                @{identity.handle}
+              </span>
+              <span className="whitespace-nowrap" style={{ color: p.muted }}>
+                · {content.tweetTime}
               </span>
             </div>
             <InlineRichArea
@@ -943,11 +948,14 @@ export function MobileProfileScreen({
         <div className="flex gap-2.5 px-4 py-3">
           <XAvatar media={media} identity={identity} size={36} onUploadPfp={onUploadPfp} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-[13px]">
-              <span className="truncate font-bold">{identity.displayName}</span>
+            <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[13px] leading-tight">
+              <span className="whitespace-nowrap font-bold">{identity.displayName}</span>
               <VerifiedIcon type={identity.verified} size={14} checkColor={p.bg} />
-              <span className="truncate" style={{ color: p.muted }}>
-                @{identity.handle} · {content.tweetTime}
+              <span className="whitespace-nowrap" style={{ color: p.muted }}>
+                @{identity.handle}
+              </span>
+              <span className="whitespace-nowrap" style={{ color: p.muted }}>
+                · {content.tweetTime}
               </span>
             </div>
             <InlineRichArea
@@ -991,11 +999,11 @@ export function HomeFeedScreen({
         <XAvatar media={media} identity={identity} size={40} onUploadPfp={onUploadPfp} />
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-[15px] leading-tight">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[15px] leading-tight">
               <InlineText
                 value={identity.displayName}
                 onSave={onIdentityChange ? (displayName) => onIdentityChange({ displayName }) : undefined}
-                className="truncate font-bold"
+                className="whitespace-nowrap font-bold"
               />
               <VerifiedIcon
                 type={identity.verified}
@@ -1007,7 +1015,7 @@ export function HomeFeedScreen({
                     : undefined
                 }
               />
-              <span className="truncate" style={{ color: p.muted }}>
+              <span className="whitespace-nowrap" style={{ color: p.muted }}>
                 <InlineText
                   value={identity.handle}
                   prefix="@"
@@ -1015,8 +1023,9 @@ export function HomeFeedScreen({
                   onSave={onIdentityChange ? (handle) => onIdentityChange({ handle }) : undefined}
                 />
               </span>
-              <span style={{ color: p.muted }}>·</span>
-              <span style={{ color: p.muted }}>{content.tweetTime}</span>
+              <span className="whitespace-nowrap" style={{ color: p.muted }}>
+                · {content.tweetTime}
+              </span>
             </div>
             <MoreHorizontal className="h-4 w-4 shrink-0" style={{ color: p.muted }} />
           </div>
@@ -1096,11 +1105,11 @@ export function ReplyThreadScreen({
       <div className="flex gap-3">
         <XAvatar media={media} identity={identity} size={40} onUploadPfp={onUploadPfp} />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1 text-[14px]">
+          <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[14px]">
             <InlineText
               value={identity.displayName}
               onSave={onIdentityChange ? (displayName) => onIdentityChange({ displayName }) : undefined}
-              className="truncate font-bold"
+              className="whitespace-nowrap font-bold"
             />
             <VerifiedIcon
               type={identity.verified}
@@ -1112,8 +1121,11 @@ export function ReplyThreadScreen({
                   : undefined
               }
             />
-            <span className="truncate" style={{ color: p.muted }}>
-              @{identity.handle} · 3h
+            <span className="whitespace-nowrap" style={{ color: p.muted }}>
+              @{identity.handle}
+            </span>
+            <span className="whitespace-nowrap" style={{ color: p.muted }}>
+              · 3h
             </span>
           </div>
           <div className="mt-0.5 text-[13px]" style={{ color: p.muted }}>

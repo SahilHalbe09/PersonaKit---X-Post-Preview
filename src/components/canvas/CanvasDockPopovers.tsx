@@ -1,0 +1,986 @@
+import { useRef, useState, type ChangeEvent } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  GripVertical,
+  ImagePlus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type {
+  ArticleData,
+  AvatarSampleKey,
+  CarouselMode,
+  LinkCardData,
+  LiquidGlassMode,
+  MediaAssetState,
+  PostFormatId,
+  PostLengthMode,
+  PostMetrics,
+  PostStudioState,
+  ProfileIdentity,
+  QuotePostData,
+  SampleContent,
+  VerifiedBadgeType,
+} from '../../types';
+import { getPostFoldCutoff, getSlideCropDiagnostics } from '../../utils/aspectRatio';
+import type { EdgeDiagnostics } from '../../utils/contrastChecker';
+import { SAMPLE_AVATARS } from '../../utils/sampleAssets';
+import { SegmentedControl, SliderRow } from '../ui/Controls';
+
+export type DockPopoverId = 'media' | 'profile' | 'posts';
+
+interface CanvasDockPopoversProps {
+  openPopover: DockPopoverId;
+  compareMode: 'A' | 'B';
+  media: MediaAssetState;
+  identity: ProfileIdentity;
+  content: SampleContent;
+  postState: PostStudioState;
+  diagnostics: EdgeDiagnostics;
+  onClose: () => void;
+  onCompareModeChange: (mode: 'A' | 'B') => void;
+  onMediaChange: (patch: Partial<MediaAssetState>) => void;
+  onIdentityChange: (patch: Partial<ProfileIdentity>) => void;
+  onContentChange: (patch: Partial<SampleContent>) => void;
+  onPostChange: (patch: Partial<PostStudioState>) => void;
+  onArticleChange: (patch: Partial<ArticleData>) => void;
+  onLinkCardChange: (patch: Partial<LinkCardData>) => void;
+  onQuotePostChange: (patch: Partial<QuotePostData>) => void;
+  onMetricsChange: (patch: Partial<PostMetrics>) => void;
+  onUploadPfp: (file: File) => void;
+  onUploadBanner: (file: File) => void;
+  onUploadPostImage: (file: File) => void;
+  onSelectSampleAvatar: (key: AvatarSampleKey) => void;
+  onRevertPfp: () => void;
+  onRevertBanner: () => void;
+  onRemovePostImage: () => void;
+  onAddCarouselFiles: (files: FileList | File[]) => void;
+  onReplaceCarouselSlide: (index: number, file: File) => void;
+  onDeleteCarouselSlide: (index: number) => void;
+  onReorderCarouselSlides: (fromIndex: number, toIndex: number) => void;
+  onUploadArticleCover: (file: File) => void;
+  onUploadLinkImage: (file: File) => void;
+  onUploadQuoteImage: (file: File) => void;
+  onResetIdentity: () => void;
+  onResetContent: () => void;
+  onFocusPostFormat: (format: PostFormatId) => void;
+}
+
+function MiniSwitch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between py-0.5 text-left"
+    >
+      <span className="xs-ui-caption font-medium text-[#FAFAFA]">{label}</span>
+      <span
+        className={`relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border transition-colors duration-150 ${
+          checked ? 'border-[#FAFAFA] bg-[#FAFAFA]' : 'border-[#24242A] bg-[#121215]'
+        }`}
+      >
+        <span
+          className={`h-3 w-3 rounded-full transition-transform duration-150 ${
+            checked ? 'translate-x-[15px] bg-[#09090B]' : 'translate-x-[2px] bg-[#71717A]'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
+export function CanvasDockPopovers({
+  openPopover,
+  compareMode,
+  media,
+  identity,
+  content,
+  postState,
+  diagnostics,
+  onClose,
+  onCompareModeChange,
+  onMediaChange,
+  onIdentityChange,
+  onContentChange,
+  onPostChange,
+  onArticleChange,
+  onLinkCardChange,
+  onQuotePostChange,
+  onMetricsChange,
+  onUploadPfp,
+  onUploadBanner,
+  onUploadPostImage,
+  onSelectSampleAvatar,
+  onRevertPfp,
+  onRevertBanner,
+  onRemovePostImage,
+  onAddCarouselFiles,
+  onReplaceCarouselSlide,
+  onDeleteCarouselSlide,
+  onReorderCarouselSlides,
+  onUploadArticleCover,
+  onUploadLinkImage,
+  onUploadQuoteImage,
+  onResetIdentity,
+  onResetContent,
+  onFocusPostFormat,
+}: CanvasDockPopoversProps) {
+  const pfpInputRef = useRef<HTMLInputElement | null>(null);
+  const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const postInputRef = useRef<HTMLInputElement | null>(null);
+  const carouselAddRef = useRef<HTMLInputElement | null>(null);
+  const carouselReplaceRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const articleRef = useRef<HTMLInputElement | null>(null);
+  const linkRef = useRef<HTMLInputElement | null>(null);
+  const quoteRef = useRef<HTMLInputElement | null>(null);
+
+  const [dragSlideIdx, setDragSlideIdx] = useState<number | null>(null);
+  const [overSlideIdx, setOverSlideIdx] = useState<number | null>(null);
+
+  const isGold = identity.verified === 'gold';
+  const contrastPills = [
+    { key: 'Light', res: diagnostics.light },
+    { key: 'Dim', res: diagnostics.dim },
+    { key: 'Dark', res: diagnostics.dark },
+  ];
+
+  const foldInfo = getPostFoldCutoff(postState.postText, postState.lengthMode === 'long');
+
+  const titleMap: Record<DockPopoverId, string> = {
+    media: 'Media',
+    profile: 'Profile',
+    posts: 'Posts',
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-label={`${titleMap[openPopover]} controls`}
+      className="pointer-events-auto flex max-h-[min(560px,calc(100vh-148px))] w-[min(308px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-md"
+      onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
+    >
+      {/* Popover header */}
+      <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#1C1C21] px-3.5">
+        <span className="xs-ui-label text-[#FAFAFA]">{titleMap[openPopover]}</span>
+        <div className="flex items-center gap-2">
+          {openPopover === 'media' && (
+            <SegmentedControl<'A' | 'B'>
+              size="xs"
+              ariaLabel="Compare current vs default media"
+              value={compareMode}
+              onChange={onCompareModeChange}
+              options={[
+                { value: 'A', label: 'A', title: 'Your media' },
+                { value: 'B', label: 'B', title: 'Default baseline' },
+              ]}
+            />
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close popover"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable body */}
+      <div className="xs-scroll min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5">
+        {openPopover === 'media' && (
+          <div className="space-y-4">
+            {/* Avatar */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Avatar</span>
+                <span className="xs-mono-tech text-[#71717A]">1:1</span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div
+                  className="h-12 w-12 shrink-0 overflow-hidden border border-[#222227] bg-[#09090B]"
+                  style={{ borderRadius: isGold ? 9 : '9999px' }}
+                >
+                  <img
+                    src={media.pfpUrl}
+                    alt="Avatar"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover"
+                    style={{
+                      transform: `translate(${media.pfpPanX}%, ${media.pfpPanY}%) scale(${media.pfpZoom})`,
+                    }}
+                  />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => pfpInputRef.current?.click()}
+                      className="xs-ui-caption inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#16161A] font-medium text-[#FAFAFA] transition-colors hover:border-[#3F3F46]"
+                    >
+                      <Upload className="h-3 w-3 text-[#A1A1AA]" strokeWidth={1.5} />
+                      <span>Replace</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onRevertPfp}
+                      title="Reset avatar"
+                      className="xs-ui-caption inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+                    >
+                      <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                  <SegmentedControl<AvatarSampleKey>
+                    fullWidth
+                    size="xs"
+                    ariaLabel="Sample avatar"
+                    value={media.pfpSample === 'photo' ? 'photo' : 'default'}
+                    onChange={onSelectSampleAvatar}
+                    options={[
+                      { value: 'default', label: SAMPLE_AVATARS.default.label },
+                      { value: 'photo', label: SAMPLE_AVATARS.photo.label },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <input
+                ref={pfpInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                className="hidden"
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  const f = e.target.files?.[0];
+                  if (f) onUploadPfp(f);
+                  e.target.value = '';
+                }}
+              />
+
+              {/* Inline 3-pill edge-contrast badge */}
+              <div className="flex items-center gap-1.5">
+                {contrastPills.map((item) => {
+                  const isLow = item.res.status === 'low';
+                  return (
+                    <span
+                      key={item.key}
+                      title={`${item.key}: ${item.res.ratio.toFixed(1)}:1 contrast`}
+                      className={`xs-mono-tech inline-flex flex-1 items-center justify-center gap-1 rounded-[6px] border py-1 ${
+                        isLow
+                          ? 'border-amber-500/25 bg-amber-500/10 text-amber-400'
+                          : 'border-[#1C1C21] bg-[#141418] text-[#A1A1AA]'
+                      }`}
+                    >
+                      <span>{item.key}</span>
+                      {isLow ? (
+                        <AlertTriangle className="h-2.5 w-2.5" strokeWidth={1.75} />
+                      ) : (
+                        <Check className="h-2.5 w-2.5 text-emerald-400" strokeWidth={2} />
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+
+              <SliderRow
+                label="Zoom"
+                value={media.pfpZoom}
+                min={1}
+                max={2}
+                step={0.02}
+                displayValue={`${Math.round(media.pfpZoom * 100)}%`}
+                onChange={(pfpZoom) => onMediaChange({ pfpZoom })}
+                onReset={media.pfpZoom !== 1 ? () => onMediaChange({ pfpZoom: 1 }) : undefined}
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <SliderRow
+                  label="X"
+                  value={media.pfpPanX}
+                  min={-45}
+                  max={45}
+                  step={1}
+                  displayValue={`${media.pfpPanX}%`}
+                  onChange={(pfpPanX) => onMediaChange({ pfpPanX })}
+                />
+                <SliderRow
+                  label="Y"
+                  value={media.pfpPanY}
+                  min={-45}
+                  max={45}
+                  step={1}
+                  displayValue={`${media.pfpPanY}%`}
+                  onChange={(pfpPanY) => onMediaChange({ pfpPanY })}
+                />
+              </div>
+            </section>
+
+            <div className="h-px bg-[#1C1C21]" />
+
+            {/* Banner */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Banner</span>
+                <button
+                  type="button"
+                  onClick={onRevertBanner}
+                  className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                >
+                  <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                  <span>Reset</span>
+                </button>
+              </div>
+              <div
+                onClick={() => bannerInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') bannerInputRef.current?.click();
+                }}
+                className="group relative aspect-[3/1] w-full cursor-pointer overflow-hidden rounded-[8px] border border-[#242429] bg-[#09090B] hover:border-[#3F3F46]"
+              >
+                <img
+                  src={media.bannerUrl}
+                  alt="Banner"
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                  style={{
+                    transform: `translate(${media.bannerPanX}%, ${media.bannerPanY}%) scale(${media.bannerZoom})`,
+                  }}
+                />
+                <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
+                  <span className="xs-ui-caption inline-flex items-center gap-1 rounded-[6px] bg-[#FAFAFA] px-2.5 py-1 font-medium text-[#09090B]">
+                    <Upload className="h-3 w-3" strokeWidth={1.75} />
+                    Replace
+                  </span>
+                </div>
+              </div>
+              <input
+                ref={bannerInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  const f = e.target.files?.[0];
+                  if (f) onUploadBanner(f);
+                  e.target.value = '';
+                }}
+              />
+              <SliderRow
+                label="Zoom"
+                value={media.bannerZoom}
+                min={1}
+                max={2}
+                step={0.02}
+                displayValue={`${Math.round(media.bannerZoom * 100)}%`}
+                onChange={(bannerZoom) => onMediaChange({ bannerZoom })}
+                onReset={media.bannerZoom !== 1 ? () => onMediaChange({ bannerZoom: 1 }) : undefined}
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <SliderRow
+                  label="X"
+                  value={media.bannerPanX}
+                  min={-40}
+                  max={40}
+                  step={1}
+                  displayValue={`${media.bannerPanX}%`}
+                  onChange={(bannerPanX) => onMediaChange({ bannerPanX })}
+                />
+                <SliderRow
+                  label="Y"
+                  value={media.bannerPanY}
+                  min={-40}
+                  max={40}
+                  step={1}
+                  displayValue={`${media.bannerPanY}%`}
+                  onChange={(bannerPanY) => onMediaChange({ bannerPanY })}
+                />
+              </div>
+            </section>
+
+            <div className="h-px bg-[#1C1C21]" />
+
+            {/* Feed Post Image */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Feed image</span>
+                {media.postImageUrl && (
+                  <button
+                    type="button"
+                    onClick={onRemovePostImage}
+                    className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => postInputRef.current?.click()}
+                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+              >
+                <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>{media.postImageUrl ? 'Replace feed image' : 'Attach feed image'}</span>
+              </button>
+              <input
+                ref={postInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  const f = e.target.files?.[0];
+                  if (f) onUploadPostImage(f);
+                  e.target.value = '';
+                }}
+              />
+            </section>
+
+            <div className="h-px bg-[#1C1C21]" />
+
+            {/* Carousel slides uploader & reorder list */}
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Carousel slides</span>
+                <span className="xs-mono-tech text-[#71717A]">
+                  {postState.carouselSlides.length}/20
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => carouselAddRef.current?.click()}
+                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+              >
+                <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Add slides</span>
+              </button>
+              <input
+                ref={carouselAddRef}
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) onAddCarouselFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+
+              <div className="space-y-1">
+                {postState.carouselSlides.map((slide, idx) => {
+                  const diag = getSlideCropDiagnostics(slide.width, slide.height);
+                  const isActive = idx === postState.activeSlideIndex;
+                  const cropped = diag.mobile.cropped || diag.desktop.cropped;
+                  return (
+                    <div
+                      key={slide.id}
+                      draggable
+                      onDragStart={() => setDragSlideIdx(idx)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (overSlideIdx !== idx) setOverSlideIdx(idx);
+                      }}
+                      onDragLeave={() => {
+                        if (overSlideIdx === idx) setOverSlideIdx(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (dragSlideIdx !== null && dragSlideIdx !== idx) {
+                          onReorderCarouselSlides(dragSlideIdx, idx);
+                        }
+                        setDragSlideIdx(null);
+                        setOverSlideIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragSlideIdx(null);
+                        setOverSlideIdx(null);
+                      }}
+                      onClick={() => onPostChange({ activeSlideIndex: idx })}
+                      className={`group flex cursor-pointer items-center gap-2 rounded-[8px] px-1.5 py-1.5 transition-colors ${
+                        overSlideIdx === idx && dragSlideIdx !== idx
+                          ? 'bg-[#3B82F6]/15 ring-1 ring-[#3B82F6]/60'
+                          : isActive
+                          ? 'bg-[#1C1C21]'
+                          : 'hover:bg-[#16161A]'
+                      }`}
+                    >
+                      <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-[#52525B]" strokeWidth={1.5} />
+                      <span className="xs-mono-tech w-4 shrink-0 text-[#71717A]">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <img
+                        src={slide.url}
+                        alt={slide.name}
+                        className="h-7 w-7 shrink-0 rounded-[4px] border border-[#242429] object-cover"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[12px] text-[#E4E4E7]">
+                        {slide.name}
+                      </span>
+                      <span className={`xs-mono-tech shrink-0 ${cropped ? 'text-amber-400' : 'text-[#71717A]'}`}>
+                        {diag.ratioLabel}
+                      </span>
+                      <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            carouselReplaceRefs.current[slide.id]?.click();
+                          }}
+                          title="Replace slide"
+                          className="inline-flex h-5 w-5 items-center justify-center rounded text-[#A1A1AA] hover:text-[#FAFAFA]"
+                        >
+                          <RefreshCw className="h-2.5 w-2.5" strokeWidth={1.5} />
+                        </button>
+                        <input
+                          ref={(el) => {
+                            carouselReplaceRefs.current[slide.id] = el;
+                          }}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) onReplaceCarouselSlide(idx, f);
+                            e.target.value = '';
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={postState.carouselSlides.length <= 2}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteCarouselSlide(idx);
+                          }}
+                          title="Delete slide"
+                          className="inline-flex h-5 w-5 items-center justify-center rounded text-[#A1A1AA] hover:text-rose-400 disabled:opacity-25"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" strokeWidth={1.5} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {openPopover === 'profile' && (
+          <div className="space-y-3">
+            <label className="block space-y-1">
+              <span className="xs-ui-caption text-[#71717A]">Name</span>
+              <input
+                type="text"
+                value={identity.displayName}
+                onChange={(e) => onIdentityChange({ displayName: e.target.value })}
+                className="xs-input"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="xs-ui-caption text-[#71717A]">Handle</span>
+              <div className="flex items-center rounded-[8px] border border-[#222227] bg-[#121215] px-2.5 focus-within:border-[#52525B]">
+                <span className="xs-ui-body text-[#71717A]">@</span>
+                <input
+                  type="text"
+                  value={identity.handle}
+                  onChange={(e) =>
+                    onIdentityChange({ handle: e.target.value.replace(/^@/, '') })
+                  }
+                  className="xs-ui-body w-full bg-transparent py-1.5 pl-1 text-[#FAFAFA] outline-none"
+                />
+              </div>
+            </label>
+            <div className="space-y-1">
+              <span className="xs-ui-caption text-[#71717A]">Verification badge</span>
+              <SegmentedControl<VerifiedBadgeType>
+                fullWidth
+                size="xs"
+                ariaLabel="Verification badge"
+                value={identity.verified}
+                onChange={(verified) => onIdentityChange({ verified })}
+                options={[
+                  { value: 'none', label: 'None' },
+                  { value: 'blue', label: 'Blue' },
+                  { value: 'gold', label: 'Gold' },
+                  { value: 'grey', label: 'Grey' },
+                ]}
+              />
+            </div>
+            <label className="block space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption text-[#71717A]">Bio</span>
+                <span
+                  className={`xs-mono-tech ${
+                    identity.bio.length > 160 ? 'text-amber-400' : 'text-[#71717A]'
+                  }`}
+                >
+                  {identity.bio.length}/160
+                </span>
+              </div>
+              <textarea
+                rows={3}
+                value={identity.bio}
+                onChange={(e) => onIdentityChange({ bio: e.target.value })}
+                className="xs-input resize-none"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span className="xs-ui-caption text-[#71717A]">Location</span>
+                <input
+                  type="text"
+                  value={identity.location}
+                  onChange={(e) => onIdentityChange({ location: e.target.value })}
+                  className="xs-input"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="xs-ui-caption text-[#71717A]">Website</span>
+                <input
+                  type="text"
+                  value={identity.website}
+                  onChange={(e) => onIdentityChange({ website: e.target.value })}
+                  className="xs-input"
+                />
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span className="xs-ui-caption text-[#71717A]">Joined</span>
+              <input
+                type="text"
+                value={identity.joinDate}
+                onChange={(e) => onIdentityChange({ joinDate: e.target.value })}
+                className="xs-input"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span className="xs-ui-caption text-[#71717A]">Following</span>
+                <input
+                  type="text"
+                  value={identity.following}
+                  onChange={(e) => onIdentityChange({ following: e.target.value })}
+                  className="xs-input font-mono tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="xs-ui-caption text-[#71717A]">Followers</span>
+                <input
+                  type="text"
+                  value={identity.followers}
+                  onChange={(e) => onIdentityChange({ followers: e.target.value })}
+                  className="xs-input font-mono tabular-nums"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end border-t border-[#1C1C21] pt-2.5">
+              <button
+                type="button"
+                onClick={onResetIdentity}
+                className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+              >
+                <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                <span>Reset profile</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {openPopover === 'posts' && (
+          <div className="space-y-4">
+            {/* Focus format switcher */}
+            <div className="space-y-1.5">
+              <span className="xs-ui-caption text-[#71717A]">Format</span>
+              <SegmentedControl<PostFormatId>
+                fullWidth
+                size="xs"
+                ariaLabel="Post format"
+                value={postState.format}
+                onChange={(format) => {
+                  onPostChange({ format });
+                  onFocusPostFormat(format);
+                }}
+                options={[
+                  { value: 'carousel', label: 'Carousel' },
+                  { value: 'article', label: 'Article' },
+                  { value: 'link-quote', label: 'Link' },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-2.5">
+              <span className="xs-ui-caption text-[#71717A]">Carousel layout</span>
+              <SegmentedControl<CarouselMode>
+                fullWidth
+                size="xs"
+                ariaLabel="Carousel mode"
+                value={postState.carouselMode}
+                onChange={(carouselMode) => onPostChange({ carouselMode })}
+                options={[
+                  { value: 'carousel-2026', label: '2026 Carousel' },
+                  { value: 'legacy-grid', label: 'Legacy grid' },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-2.5 rounded-[10px] border border-[#1C1C21] bg-[#141418] p-2.5">
+              <MiniSwitch
+                label="Mobile Liquid Glass bar"
+                checked={postState.liquidGlassEnabled}
+                onChange={(liquidGlassEnabled) => onPostChange({ liquidGlassEnabled })}
+              />
+              {postState.liquidGlassEnabled && (
+                <SegmentedControl<LiquidGlassMode>
+                  fullWidth
+                  size="xs"
+                  ariaLabel="Liquid Glass bar mode"
+                  value={postState.liquidGlassMode}
+                  onChange={(liquidGlassMode) => onPostChange({ liquidGlassMode })}
+                  options={[
+                    { value: 'expanded', label: 'Expanded' },
+                    { value: 'compact', label: 'Compact' },
+                  ]}
+                />
+              )}
+              <SliderRow
+                label="Scroll offset"
+                value={postState.mobileScrollOffset}
+                min={0}
+                max={100}
+                step={1}
+                displayValue={`${Math.round(postState.mobileScrollOffset)}%`}
+                onChange={(mobileScrollOffset) => onPostChange({ mobileScrollOffset })}
+              />
+            </div>
+
+            <div className="h-px bg-[#1C1C21]" />
+
+            {/* Post copy */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption text-[#71717A]">Post copy</span>
+                <SegmentedControl<PostLengthMode>
+                  size="xs"
+                  ariaLabel="Post length"
+                  value={postState.lengthMode}
+                  onChange={(lengthMode) =>
+                    onPostChange({ lengthMode, showMoreExpanded: false })
+                  }
+                  options={[
+                    { value: 'standard', label: '280' },
+                    { value: 'long', label: 'Long' },
+                  ]}
+                />
+              </div>
+              <textarea
+                rows={3}
+                value={postState.postText}
+                onChange={(e) => onPostChange({ postText: e.target.value })}
+                className="xs-input resize-y"
+              />
+              <div className="flex items-center justify-between">
+                <span className="xs-mono-tech text-[#71717A]">
+                  {foldInfo.charCount} chars
+                </span>
+                {foldInfo.shouldFold && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onPostChange({ showMoreExpanded: !postState.showMoreExpanded })
+                    }
+                    className="xs-ui-caption font-medium text-[#3B82F6] hover:opacity-80"
+                  >
+                    {postState.showMoreExpanded ? 'Collapse fold' : 'Expand fold'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Article controls */}
+            <div className="space-y-2 border-t border-[#1C1C21] pt-3">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption font-medium text-[#FAFAFA]">X Article</span>
+                <SegmentedControl<'card' | 'reader'>
+                  size="xs"
+                  ariaLabel="Article view"
+                  value={postState.articleReaderView ? 'reader' : 'card'}
+                  onChange={(v) => onPostChange({ articleReaderView: v === 'reader' })}
+                  options={[
+                    { value: 'card', label: 'Card' },
+                    { value: 'reader', label: 'Reader' },
+                  ]}
+                />
+              </div>
+              <input
+                type="text"
+                value={postState.article.headline}
+                onChange={(e) => onArticleChange({ headline: e.target.value })}
+                placeholder="Article headline"
+                className="xs-input"
+              />
+              <button
+                type="button"
+                onClick={() => articleRef.current?.click()}
+                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+              >
+                <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Replace article cover</span>
+              </button>
+              <input
+                ref={articleRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) onUploadArticleCover(f);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
+            {/* Link & Quote controls */}
+            <div className="space-y-2 border-t border-[#1C1C21] pt-3">
+              <MiniSwitch
+                label="Link card"
+                checked={postState.linkCard.enabled}
+                onChange={(enabled) => onLinkCardChange({ enabled })}
+              />
+              {postState.linkCard.enabled && (
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => linkRef.current?.click()}
+                    className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  >
+                    <Upload className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Link image</span>
+                  </button>
+                  <input
+                    ref={linkRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) onUploadLinkImage(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+              )}
+              <MiniSwitch
+                label="Quote post"
+                checked={postState.quotePost.enabled}
+                onChange={(enabled) => onQuotePostChange({ enabled })}
+              />
+              {postState.quotePost.enabled && (
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => quoteRef.current?.click()}
+                    className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  >
+                    <ImagePlus className="h-3 w-3" strokeWidth={1.5} />
+                    <span>{postState.quotePost.imageUrl ? 'Replace quote media' : 'Quote media'}</span>
+                  </button>
+                  {postState.quotePost.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => onQuotePostChange({ imageUrl: null, imageName: null })}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#242429] text-[#A1A1AA] hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  )}
+                  <input
+                    ref={quoteRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) onUploadQuoteImage(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Feed, Reply & DM Copy */}
+            <div className="space-y-2.5 border-t border-[#1C1C21] pt-3">
+              <label className="block space-y-1">
+                <span className="xs-ui-caption text-[#71717A]">Timeline post</span>
+                <textarea
+                  rows={2}
+                  value={content.tweetText}
+                  onChange={(e) => onContentChange({ tweetText: e.target.value })}
+                  className="xs-input resize-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="xs-ui-caption text-[#71717A]">Reply copy</span>
+                <input
+                  type="text"
+                  value={content.replyText}
+                  onChange={(e) => onContentChange({ replyText: e.target.value })}
+                  className="xs-input"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="xs-ui-caption text-[#71717A]">DM message</span>
+                <input
+                  type="text"
+                  value={content.dmMessage}
+                  onChange={(e) => onContentChange({ dmMessage: e.target.value })}
+                  className="xs-input"
+                />
+              </label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['replies', 'reposts', 'likes', 'views'] as const).map((k) => (
+                  <label key={k} className="block space-y-1">
+                    <span className="block truncate text-[11px] capitalize text-[#71717A]">
+                      {k}
+                    </span>
+                    <input
+                      type="text"
+                      value={postState.metrics[k]}
+                      onChange={(e) => onMetricsChange({ [k]: e.target.value })}
+                      className="xs-input px-1.5 text-center font-mono text-[11px] tabular-nums"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={onResetContent}
+                  className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] hover:text-[#FAFAFA]"
+                >
+                  <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                  <span>Reset copy</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

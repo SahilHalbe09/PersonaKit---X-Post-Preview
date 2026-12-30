@@ -636,6 +636,7 @@ function SingleMediaAttachment({
             type="file"
             accept="image/png,image/jpeg,image/webp,image/svg+xml"
             className="hidden"
+            onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) onUploadSingleMedia(file);
@@ -751,6 +752,7 @@ function ArticleCardAttachment({
               type="file"
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
               className="hidden"
+              onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) onUploadArticleCover(file);
@@ -888,6 +890,7 @@ function ArticleReaderScreen({
               type="file"
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
               className="hidden"
+              onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) onUploadArticleCover(file);
@@ -1064,6 +1067,7 @@ function LinkAndQuoteAttachments({
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/svg+xml"
                   className="hidden"
+                  onClick={(e) => e.stopPropagation()}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) onUploadLinkImage(file);
@@ -1217,6 +1221,7 @@ function LinkAndQuoteAttachments({
               type="file"
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
               className="hidden"
+              onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) onUploadQuoteImage(file);
