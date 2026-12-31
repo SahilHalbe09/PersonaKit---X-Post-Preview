@@ -1,5 +1,3 @@
-import firebaseConfig from '../../firebase-applet-config.json';
-
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const DRIVE_EXPORT_FOLDER_NAME = 'XStage Exports';
 
@@ -67,10 +65,6 @@ export function getActiveDriveClientId(): string {
   const viteId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
   if (viteId && viteId.trim()) {
     return viteId.trim();
-  }
-  const bundledId = (firebaseConfig as { oAuthClientId?: string })?.oAuthClientId;
-  if (bundledId && bundledId.trim()) {
-    return bundledId.trim();
   }
   return '';
 }
