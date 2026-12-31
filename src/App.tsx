@@ -939,17 +939,17 @@ export default function App() {
 
   // Frame layout & theme overrides (wired to canvas transactions & discrete commits)
   const handleFrameDragStart = useCallback(
-    (frameTitle: string) => {
-      history.beginTransaction(`Move ${frameTitle}`);
+    (label: string) => {
+      history.beginTransaction(label);
     },
     [history.beginTransaction]
   );
 
   const handleFrameDragMove = useCallback(
-    (frameId: CanvasFrameId, pos: Point) => {
+    (updates: Partial<Record<CanvasFrameId, Point>>) => {
       history.previewTransaction((prev) => ({
         ...prev,
-        framePositions: { ...prev.framePositions, [frameId]: pos },
+        framePositions: { ...prev.framePositions, ...updates },
       }));
     },
     [history.previewTransaction]
@@ -962,15 +962,21 @@ export default function App() {
   }, [history.endTransaction]);
 
   const handleSetFrameThemeOverride = useCallback(
-    (frameId: CanvasFrameId, frameTitle: string, nextTheme: XTheme | undefined) => {
-      history.commit(`Set ${frameTitle} Theme`, (prev) => {
-        if (prev.frameThemeOverrides[frameId] === nextTheme) return prev;
+    (frameIds: CanvasFrameId[], label: string, nextTheme: XTheme | undefined) => {
+      if (frameIds.length === 0) return;
+      history.commit(label, (prev) => {
+        let changed = false;
+        const nextOverrides = { ...prev.frameThemeOverrides };
+        for (const id of frameIds) {
+          if (nextOverrides[id] !== nextTheme) {
+            nextOverrides[id] = nextTheme;
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
         return {
           ...prev,
-          frameThemeOverrides: {
-            ...prev.frameThemeOverrides,
-            [frameId]: nextTheme,
-          },
+          frameThemeOverrides: nextOverrides,
         };
       });
     },

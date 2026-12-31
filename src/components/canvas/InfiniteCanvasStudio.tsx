@@ -13,6 +13,7 @@ import {
   Copy,
   Download,
   FileImage,
+  Files,
   Hand,
   HelpCircle,
   LayoutGrid,
@@ -23,6 +24,7 @@ import {
   Plus,
   Redo2,
   RotateCcw,
+  Rows3,
   Scan,
   Sun,
   Sunset,
@@ -46,10 +48,16 @@ import type {
 } from '../../types';
 import type { EdgeDiagnostics } from '../../utils/contrastChecker';
 import {
-  copyElementToClipboard,
+  copyMultipleFramesToClipboard,
+  copySingleFrameToClipboard,
   downloadDataUrl,
-  exportElementToPng,
+  exportMultipleFramesCombinedPng,
+  exportSeparateFramesPng,
+  exportSingleFramePng,
   renderCroppedAssetPng,
+  type ExportScale,
+  type FrameExportItem,
+  type MultiExportLayout,
 } from '../../utils/exportPng';
 import { SegmentedControl } from '../ui/Controls';
 import { DesktopPostColumn, MobilePostFrame } from '../xstage/PostFormatScreens';
@@ -72,12 +80,12 @@ import {
   clampZoom,
   computeFitCamera,
   getBoundsForFrames,
-  getDefaultFramePositions,
   getFrameRect,
   unionRects,
   type CanvasFrameId,
   type CanvasSectionId,
   type Point,
+  type Rect,
 } from './canvasLayout';
 import { isMacPlatform } from '../../hooks/useStudioHistory';
 
@@ -110,12 +118,12 @@ interface InfiniteCanvasStudioProps {
   onUndo: () => boolean;
   onRedo: () => boolean;
   onFlushPendingHistory: () => void;
-  onFrameDragStart: (frameTitle: string) => void;
-  onFrameDragMove: (frameId: CanvasFrameId, pos: Point) => void;
+  onFrameDragStart: (label: string) => void;
+  onFrameDragMove: (updates: Partial<Record<CanvasFrameId, Point>>) => void;
   onFrameDragEnd: () => void;
   onSetFrameThemeOverride: (
-    frameId: CanvasFrameId,
-    frameTitle: string,
+    frameIds: CanvasFrameId[],
+    label: string,
     nextTheme: XTheme | undefined
   ) => void;
   onCompareModeChange: (mode: 'A' | 'B') => void;
@@ -162,6 +170,8 @@ const SHORTCUTS = [
   { keys: 'Space + Drag', label: 'Temporary pan' },
   { keys: 'Scroll', label: 'Pan X & Y' },
   { keys: 'Ctrl/Cmd + Scroll', label: 'Cursor-anchored zoom' },
+  { keys: 'Shift+Click / Drag', label: 'Multi-select' },
+  { keys: '⌘A / Ctrl+A', label: 'Select all' },
   { keys: 'Shift + 1', label: 'Fit all sections' },
   { keys: 'Shift + 2', label: 'Zoom to selection' },
   { keys: '0', label: 'Reset zoom to 100%' },
@@ -262,8 +272,9 @@ export function InfiniteCanvasStudio({
 }: InfiniteCanvasStudioProps) {
   const isMac = useMemo(() => isMacPlatform(), []);
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const frameElRefs = useRef<Partial<Record<CanvasFrameId, HTMLDivElement | null>>>({});
+  const exportSurfaceRefs = useRef<Partial<Record<CanvasFrameId, HTMLDivElement | null>>>({});
   const exportBtnRef = useRef<HTMLDivElement | null>(null);
+  const multiExportBtnRef = useRef<HTMLDivElement | null>(null);
   const zoomMenuRef = useRef<HTMLDivElement | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const dragDepthRef = useRef(0);
@@ -283,12 +294,18 @@ export function InfiniteCanvasStudio({
   const [tool, setTool] = useState<CanvasTool>('select');
   const [spaceDown, setSpaceDown] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
-  const [selectedFrameId, setSelectedFrameId] = useState<CanvasFrameId | null>(null);
+  const [selectedFrameIds, setSelectedFrameIds] = useState<CanvasFrameId[]>([]);
+  const selectedFrameIdsRef = useRef<CanvasFrameId[]>(selectedFrameIds);
+  selectedFrameIdsRef.current = selectedFrameIds;
+  const [marquee, setMarquee] = useState<Rect | null>(null);
   const [activeCameraTab, setActiveCameraTab] = useState<CameraTab>(
     initialMode === 'post-formats' ? 'posts' : 'identity'
   );
   const [openPopover, setOpenPopover] = useState<DockPopoverId | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [multiExportMenuOpen, setMultiExportMenuOpen] = useState(false);
+  const [exportScale, setExportScale] = useState<ExportScale>(3);
+  const [exportTransparent, setExportTransparent] = useState(false);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [dragOverCanvas, setDragOverCanvas] = useState(false);
@@ -305,13 +322,23 @@ export function InfiniteCanvasStudio({
     originPanY: number;
   } | null>(null);
 
-  const frameDragRef = useRef<{
-    frameId: CanvasFrameId;
+  const marqueeRef = useRef<{
     pointerId: number;
     startClientX: number;
     startClientY: number;
-    originX: number;
-    originY: number;
+    baseSelected: CanvasFrameId[];
+    shiftKey: boolean;
+  } | null>(null);
+
+  const frameDragRef = useRef<{
+    anchorId: CanvasFrameId;
+    ids: CanvasFrameId[];
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    anchorOriginX: number;
+    anchorOriginY: number;
+    origins: Partial<Record<CanvasFrameId, Point>>;
   } | null>(null);
 
   const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -340,7 +367,7 @@ export function InfiniteCanvasStudio({
   useEffect(() => {
     const observers: ResizeObserver[] = [];
     for (const meta of CANVAS_FRAMES) {
-      const el = frameElRefs.current[meta.id];
+      const el = exportSurfaceRefs.current[meta.id];
       if (!el) continue;
       const update = () => {
         const h = el.offsetHeight;
@@ -418,6 +445,34 @@ export function InfiniteCanvasStudio({
       else setCamera(next);
     },
     [framePositions, measuredHeights, animateCameraTo]
+  );
+
+  const fitSelection = useCallback(
+    (animate = true) => {
+      const ids = selectedFrameIdsRef.current;
+      if (ids.length === 0) {
+        fitAll(animate);
+        return;
+      }
+      if (ids.length === 1) {
+        fitFrame(ids[0], animate);
+        return;
+      }
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const rects = ids.map((id) => getFrameRect(id, framePositions, measuredHeights));
+      const combined = unionRects(rects);
+      const bounds = {
+        x: combined.x,
+        y: combined.y - 48,
+        w: combined.w,
+        h: combined.h + 60,
+      };
+      const next = computeFitCamera(bounds, vp.clientWidth, vp.clientHeight, 108, 96, 48, 1.15);
+      if (animate) animateCameraTo(next);
+      else setCamera(next);
+    },
+    [animateCameraTo, fitAll, fitFrame, framePositions, measuredHeights]
   );
 
   const stepZoom = useCallback(
@@ -535,18 +590,24 @@ export function InfiniteCanvasStudio({
       if (e.key === 'Escape') {
         setOpenPopover(null);
         setExportMenuOpen(false);
+        setMultiExportMenuOpen(false);
         setZoomMenuOpen(false);
         setShortcutsOpen(false);
-        if (!typing) setSelectedFrameId(null);
+        if (!typing) setSelectedFrameIds([]);
         return;
       }
 
       if (typing) return;
 
-      // Cross-platform global Studio Undo / Redo (skipped when inside text inputs)
+      // Cross-platform global Studio Undo / Redo / Select All (skipped inside text inputs)
       const mod = isMac ? e.metaKey : e.ctrlKey || e.metaKey;
       const lowerKey = e.key.toLowerCase();
       if (mod && !e.altKey) {
+        if (lowerKey === 'a' && !e.shiftKey) {
+          e.preventDefault();
+          setSelectedFrameIds(CANVAS_FRAMES.map((f) => f.id));
+          return;
+        }
         if (lowerKey === 'z' && !e.shiftKey) {
           e.preventDefault();
           onUndo();
@@ -589,8 +650,7 @@ export function InfiniteCanvasStudio({
       }
       if (e.shiftKey && (e.key === '@' || e.key === '2')) {
         e.preventDefault();
-        if (selectedFrameId) fitFrame(selectedFrameId, true);
-        else fitAll(true);
+        fitSelection(true);
         return;
       }
       if (e.shiftKey && e.key === '1') {
@@ -629,6 +689,8 @@ export function InfiniteCanvasStudio({
       setSpaceDown(false);
       setIsPanning(false);
       panDragRef.current = null;
+      marqueeRef.current = null;
+      setMarquee(null);
       if (frameDragRef.current) {
         frameDragRef.current = null;
         onFrameDragEnd();
@@ -648,7 +710,7 @@ export function InfiniteCanvasStudio({
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onBlur);
     };
-  }, [fitAll, fitFrame, isMac, onFrameDragEnd, onRedo, onToggleSafeZones, onUndo, resetZoom100, selectedFrameId, stepZoom]);
+  }, [fitAll, fitSelection, isMac, onFrameDragEnd, onRedo, onToggleSafeZones, onUndo, resetZoom100, stepZoom]);
 
   // Flush any pending debounced text edits immediately when leaving an input/editor
   useEffect(() => {
@@ -778,6 +840,13 @@ export function InfiniteCanvasStudio({
       if (exportMenuOpen && exportBtnRef.current && !exportBtnRef.current.contains(target)) {
         setExportMenuOpen(false);
       }
+      if (
+        multiExportMenuOpen &&
+        multiExportBtnRef.current &&
+        !multiExportBtnRef.current.contains(target)
+      ) {
+        setMultiExportMenuOpen(false);
+      }
       if (zoomMenuOpen && zoomMenuRef.current && !zoomMenuRef.current.contains(target)) {
         setZoomMenuOpen(false);
       }
@@ -792,7 +861,7 @@ export function InfiniteCanvasStudio({
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [exportMenuOpen, zoomMenuOpen, openPopover]);
+  }, [exportMenuOpen, multiExportMenuOpen, zoomMenuOpen, openPopover]);
 
   // Canvas Background Pointer Handlers (Panning)
   const handActive = tool === 'hand' || spaceDown;
@@ -902,16 +971,35 @@ export function InfiniteCanvasStudio({
     if (e.pointerType === 'touch') {
       const target = e.target as HTMLElement;
       if (target.dataset.canvasBg === 'true') {
-        setSelectedFrameId(null);
+        setSelectedFrameIds([]);
+        setMultiExportMenuOpen(false);
       }
       return;
     }
     if (e.button !== 0) return;
-    // Clicked empty canvas background
     const target = e.target as HTMLElement;
     if (target.dataset.canvasBg === 'true') {
-      setSelectedFrameId(null);
-      beginPan(e);
+      setMultiExportMenuOpen(false);
+      if (handActive) {
+        setSelectedFrameIds([]);
+        beginPan(e);
+        return;
+      }
+      // Select tool (V) + left drag on empty canvas = Figma marquee box selection
+      const baseSelected = e.shiftKey ? [...selectedFrameIdsRef.current] : [];
+      if (!e.shiftKey) setSelectedFrameIds([]);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore
+      }
+      marqueeRef.current = {
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        baseSelected,
+        shiftKey: e.shiftKey,
+      };
     }
   };
 
@@ -980,33 +1068,85 @@ export function InfiniteCanvasStudio({
       return;
     }
 
+    const mq = marqueeRef.current;
+    if (mq && mq.pointerId === e.pointerId) {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const vpRect = vp.getBoundingClientRect();
+      const x1 = mq.startClientX - vpRect.left;
+      const y1 = mq.startClientY - vpRect.top;
+      const x2 = e.clientX - vpRect.left;
+      const y2 = e.clientY - vpRect.top;
+      const left = Math.min(x1, x2);
+      const top = Math.min(y1, y2);
+      const width = Math.abs(x2 - x1);
+      const height = Math.abs(y2 - y1);
+
+      if (width < 4 && height < 4) {
+        setMarquee(null);
+        return;
+      }
+
+      setMarquee({ x: left, y: top, w: width, h: height });
+
+      const cam = cameraRef.current;
+      const z = cam.zoom || 1;
+      const wLeft = (left - cam.panX) / z;
+      const wTop = (top - cam.panY) / z;
+      const wRight = (left + width - cam.panX) / z;
+      const wBottom = (top + height - cam.panY) / z;
+
+      const hitIds: CanvasFrameId[] = [];
+      for (const meta of CANVAS_FRAMES) {
+        const fr = getFrameRect(meta.id, framePositions, measuredHeights);
+        const intersects =
+          fr.x < wRight && fr.x + fr.w > wLeft && fr.y < wBottom && fr.y + fr.h > wTop;
+        if (intersects) hitIds.push(meta.id);
+      }
+
+      if (mq.shiftKey) {
+        const merged = new Set<CanvasFrameId>([...mq.baseSelected, ...hitIds]);
+        setSelectedFrameIds(Array.from(merged));
+      } else {
+        setSelectedFrameIds(hitIds);
+      }
+      return;
+    }
+
     const fd = frameDragRef.current;
     if (fd && fd.pointerId === e.pointerId) {
       const z = cameraRef.current.zoom || 1;
-      let nextX = fd.originX + (e.clientX - fd.startClientX) / z;
-      let nextY = fd.originY + (e.clientY - fd.startClientY) / z;
+      const rawNextX = fd.anchorOriginX + (e.clientX - fd.startClientX) / z;
+      const rawNextY = fd.anchorOriginY + (e.clientY - fd.startClientY) / z;
 
-      // Subtle 8px grid snap + magnetic edge snap against sibling frames
-      const myMeta = CANVAS_FRAME_MAP[fd.frameId];
+      // Subtle 8px grid snap + magnetic edge snap against non-selected sibling frames
+      const myMeta = CANVAS_FRAME_MAP[fd.anchorId];
       const snapThreshold = 8 / Math.max(0.4, z);
-      let snappedX = Math.round(nextX / 8) * 8;
-      let snappedY = Math.round(nextY / 8) * 8;
+      let snappedX = Math.round(rawNextX / 8) * 8;
+      let snappedY = Math.round(rawNextY / 8) * 8;
+      const movingSet = new Set(fd.ids);
 
       for (const other of CANVAS_FRAMES) {
-        if (other.id === fd.frameId) continue;
+        if (movingSet.has(other.id)) continue;
         const pos = framePositions[other.id];
         if (!pos) continue;
-        if (Math.abs(nextX - pos.x) < snapThreshold) snappedX = pos.x;
-        if (Math.abs(nextX + myMeta.width - (pos.x + other.width)) < snapThreshold) {
+        if (Math.abs(rawNextX - pos.x) < snapThreshold) snappedX = pos.x;
+        if (Math.abs(rawNextX + myMeta.width - (pos.x + other.width)) < snapThreshold) {
           snappedX = pos.x + other.width - myMeta.width;
         }
-        if (Math.abs(nextY - pos.y) < snapThreshold) snappedY = pos.y;
+        if (Math.abs(rawNextY - pos.y) < snapThreshold) snappedY = pos.y;
       }
 
-      nextX = snappedX;
-      nextY = snappedY;
-
-      onFrameDragMove(fd.frameId, { x: nextX, y: nextY });
+      const dx = snappedX - fd.anchorOriginX;
+      const dy = snappedY - fd.anchorOriginY;
+      const updates: Partial<Record<CanvasFrameId, Point>> = {};
+      for (const id of fd.ids) {
+        const orig = fd.origins[id];
+        if (orig) {
+          updates[id] = { x: orig.x + dx, y: orig.y + dy };
+        }
+      }
+      onFrameDragMove(updates);
     }
   };
 
@@ -1038,27 +1178,65 @@ export function InfiniteCanvasStudio({
       panDragRef.current = null;
       setIsPanning(false);
     }
+    if (marqueeRef.current && marqueeRef.current.pointerId === e.pointerId) {
+      marqueeRef.current = null;
+      setMarquee(null);
+    }
     if (frameDragRef.current && frameDragRef.current.pointerId === e.pointerId) {
       frameDragRef.current = null;
       onFrameDragEnd();
     }
   };
 
+  const toggleFrameSelection = (frameId: CanvasFrameId) => {
+    setMultiExportMenuOpen(false);
+    setSelectedFrameIds((prev) =>
+      prev.includes(frameId) ? prev.filter((id) => id !== frameId) : [...prev, frameId]
+    );
+  };
+
   const startFrameDrag = (frameId: CanvasFrameId, e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || handActive) return;
     e.stopPropagation();
-    setSelectedFrameId(frameId);
+    setMultiExportMenuOpen(false);
+
+    if (e.shiftKey) {
+      toggleFrameSelection(frameId);
+      return;
+    }
+
+    const current = selectedFrameIdsRef.current;
+    const idsToDrag: CanvasFrameId[] = current.includes(frameId) ? current : [frameId];
+    if (!current.includes(frameId)) {
+      setSelectedFrameIds([frameId]);
+    }
+
     setTidyAnimating(false);
-    const pos = framePositions[frameId];
-    onFrameDragStart(CANVAS_FRAME_MAP[frameId].title);
-    viewportRef.current?.setPointerCapture(e.pointerId);
+    const origins: Partial<Record<CanvasFrameId, Point>> = {};
+    for (const id of idsToDrag) {
+      origins[id] = { ...framePositions[id] };
+    }
+    const anchorOrigin = framePositions[frameId];
+    const dragLabel =
+      idsToDrag.length > 1
+        ? `Move ${idsToDrag.length} frames`
+        : `Move ${CANVAS_FRAME_MAP[frameId].title}`;
+
+    onFrameDragStart(dragLabel);
+    try {
+      viewportRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
     frameDragRef.current = {
-      frameId,
+      anchorId: frameId,
+      ids: idsToDrag,
       pointerId: e.pointerId,
       startClientX: e.clientX,
       startClientY: e.clientY,
-      originX: pos.x,
-      originY: pos.y,
+      anchorOriginX: anchorOrigin.x,
+      anchorOriginY: anchorOrigin.y,
+      origins,
     };
   };
 
@@ -1071,15 +1249,38 @@ export function InfiniteCanvasStudio({
     fn();
   };
 
-  // Export handlers (always unscaled 1:1 × 2x!)
+  // Collect pure .export-surface nodes (zero rings, borders, or editor chrome)
+  const collectExportItems = (ids: CanvasFrameId[]): FrameExportItem[] => {
+    const items: FrameExportItem[] = [];
+    for (const id of ids) {
+      const element = exportSurfaceRefs.current[id];
+      const meta = CANVAS_FRAME_MAP[id];
+      const pos = framePositions[id];
+      if (!element || !meta || !pos) continue;
+      items.push({
+        id,
+        element,
+        filename: meta.exportName.replace(/-\dx\.png$/i, `-${exportScale}x.png`),
+        x: pos.x,
+        y: pos.y,
+        width: element.offsetWidth || meta.width,
+        height: element.offsetHeight || measuredHeights[id] || meta.estimatedHeight,
+      });
+    }
+    return items;
+  };
+
+  // High-DPI Export handlers (isolated 1:1 clone, zero selection chrome)
   const handleExportFrame = async (frameId: CanvasFrameId) => {
-    const el = frameElRefs.current[frameId];
+    const el = exportSurfaceRefs.current[frameId];
     const meta = CANVAS_FRAME_MAP[frameId];
     if (!el || !meta) return;
     setExporting(true);
     try {
-      await exportElementToPng(el, meta.exportName, '#09090B', 2);
-      onNotify(`Exported ${meta.title} (2x PNG)`);
+      const filename = meta.exportName.replace(/-\dx\.png$/i, `-${exportScale}x.png`);
+      const { scale } = await exportSingleFramePng(el, filename, exportScale, exportTransparent);
+      const scaleNote = scale > exportScale ? `${scale}x adaptive` : `${exportScale}x`;
+      onNotify(`Exported ${meta.title} (${scaleNote} PNG)`);
     } catch {
       onNotify('Export failed');
     } finally {
@@ -1089,34 +1290,117 @@ export function InfiniteCanvasStudio({
   };
 
   const handleCopyFrame = async (frameId: CanvasFrameId) => {
-    const el = frameElRefs.current[frameId];
+    const el = exportSurfaceRefs.current[frameId];
     if (!el) return;
     try {
-      const ok = await copyElementToClipboard(el, '#09090B', 2);
-      onNotify(ok ? 'Copied 2x PNG' : 'Clipboard unsupported — use Export');
+      const { ok, scale } = await copySingleFrameToClipboard(el, exportScale, exportTransparent);
+      const scaleNote = scale > exportScale ? `${scale}x` : `${exportScale}x`;
+      onNotify(ok ? `Copied ${scaleNote} PNG` : 'Clipboard unsupported — use Export');
     } catch {
       onNotify('Copy failed — use Export');
     }
   };
 
-  const sectionPlateRefs = useRef<Partial<Record<CanvasSectionId, HTMLDivElement | null>>>({});
+  const handleExportSelectedCombined = async (layout: MultiExportLayout) => {
+    const items = collectExportItems(selectedFrameIds);
+    if (items.length === 0) return;
+    setExporting(true);
+    try {
+      const suffix = layout === 'row' ? 'row' : 'group';
+      const filename = `xstage-${items.length}-frames-${suffix}-${exportScale}x.png`;
+      const { clamped } = await exportMultipleFramesCombinedPng(
+        items,
+        layout,
+        filename,
+        exportScale,
+        exportTransparent
+      );
+      if (clamped) {
+        onNotify(`Exported ${items.length} frames (clamped to 12000px max)`);
+      } else {
+        onNotify(`Exported ${items.length} frames (${exportScale}x PNG)`);
+      }
+    } catch {
+      onNotify('Export failed');
+    } finally {
+      setExporting(false);
+      setExportMenuOpen(false);
+      setMultiExportMenuOpen(false);
+    }
+  };
+
+  const handleCopySelectedCombined = async () => {
+    const items = collectExportItems(selectedFrameIds);
+    if (items.length === 0) return;
+    setExporting(true);
+    try {
+      const { ok, clamped } = await copyMultipleFramesToClipboard(
+        items,
+        'canvas',
+        exportScale,
+        exportTransparent
+      );
+      if (!ok) {
+        onNotify('Clipboard unsupported — use Export');
+      } else if (clamped) {
+        onNotify(`Copied ${items.length} frames (clamped to 12000px max)`);
+      } else {
+        onNotify(`Copied ${items.length} frames (${exportScale}x PNG)`);
+      }
+    } catch {
+      onNotify('Copy failed — use Export');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportSelectedSeparate = async () => {
+    const items = collectExportItems(selectedFrameIds);
+    if (items.length === 0) return;
+    setExporting(true);
+    try {
+      const count = await exportSeparateFramesPng(items, exportScale, exportTransparent);
+      onNotify(`Downloaded ${count} separate ${exportScale}x PNGs`);
+    } catch {
+      onNotify('Export failed');
+    } finally {
+      setExporting(false);
+      setExportMenuOpen(false);
+      setMultiExportMenuOpen(false);
+    }
+  };
 
   const handleExportSectionBoard = async () => {
     const sectionId: CanvasSectionId =
       activeCameraTab === 'all'
-        ? selectedFrameId
-          ? CANVAS_FRAME_MAP[selectedFrameId].sectionId
+        ? selectedFrameIds[0]
+          ? CANVAS_FRAME_MAP[selectedFrameIds[0]].sectionId
           : 'identity'
         : activeCameraTab;
-    const el = sectionPlateRefs.current[sectionId];
-    if (!el) {
+    const section = CANVAS_SECTIONS.find((s) => s.id === sectionId);
+    if (!section) {
       onNotify('Select a section or frame first');
+      return;
+    }
+    const items = collectExportItems(section.frameIds);
+    if (items.length === 0) {
+      onNotify('No frames found in section');
       return;
     }
     setExporting(true);
     try {
-      await exportElementToPng(el, `xstage-${sectionId}-board-2x.png`, '#0E0E11', 2);
-      onNotify('Exported section board (2x PNG)');
+      const { clamped } = await exportMultipleFramesCombinedPng(
+        items,
+        'canvas',
+        `xstage-${sectionId}-board-${exportScale}x.png`,
+        exportScale,
+        exportTransparent
+      );
+      onNotify(
+        clamped
+          ? `Exported ${section.label} (clamped to 12000px max)`
+          : `Exported ${section.label} (${exportScale}x PNG)`
+      );
     } catch {
       onNotify('Export failed');
     } finally {
@@ -1164,7 +1448,7 @@ export function InfiniteCanvasStudio({
         : format === 'link-quote'
         ? 'long-post-link'
         : 'carousel-desktop';
-    setSelectedFrameId(target);
+    setSelectedFrameIds([target]);
     fitFrame(target, true);
   };
 
@@ -1290,19 +1574,41 @@ export function InfiniteCanvasStudio({
   const bgPosX = ((safePanX % gridStep) + gridStep) % gridStep;
   const bgPosY = ((safePanY % gridStep) + gridStep) % gridStep;
 
-  // Projected screen-space contextual mini-bar position for the selected frame
-  const selectedFrameMeta = selectedFrameId ? CANVAS_FRAME_MAP[selectedFrameId] : null;
-  const selectedFrameRect = selectedFrameId
-    ? getFrameRect(selectedFrameId, framePositions, measuredHeights)
-    : null;
-  const selectedOverride = selectedFrameId ? frameThemeOverrides[selectedFrameId] : undefined;
+  // Projected screen-space contextual mini-bar position for single or multi-selection
+  const singleSelectedId = selectedFrameIds.length === 1 ? selectedFrameIds[0] : null;
+  const singleSelectedMeta = singleSelectedId ? CANVAS_FRAME_MAP[singleSelectedId] : null;
+  const singleOverride = singleSelectedId ? frameThemeOverrides[singleSelectedId] : undefined;
 
-  const miniBarStyle = selectedFrameRect
+  const selectionWorldRect = useMemo<Rect | null>(() => {
+    if (selectedFrameIds.length === 0) return null;
+    const rects = selectedFrameIds.map((id) => getFrameRect(id, framePositions, measuredHeights));
+    return unionRects(rects);
+  }, [selectedFrameIds, framePositions, measuredHeights]);
+
+  const groupOverrideIds = useMemo(
+    () => selectedFrameIds.filter((id) => CANVAS_FRAME_MAP[id].supportsThemeOverride),
+    [selectedFrameIds]
+  );
+
+  const sharedGroupOverride = useMemo<XTheme | 'mixed' | 'sync'>(() => {
+    if (groupOverrideIds.length === 0) return 'sync';
+    const first = frameThemeOverrides[groupOverrideIds[0]];
+    const allSame = groupOverrideIds.every((id) => frameThemeOverrides[id] === first);
+    if (!allSame) return 'mixed';
+    return first ?? 'sync';
+  }, [groupOverrideIds, frameThemeOverrides]);
+
+  const miniBarStyle = selectionWorldRect
     ? (() => {
-        const centerX = (selectedFrameRect.x + selectedFrameRect.w / 2) * safeZoom + safePanX;
-        const topY = (selectedFrameRect.y - CANVAS_FRAME_HEADER_HEIGHT) * safeZoom + safePanY;
+        const centerX = (selectionWorldRect.x + selectionWorldRect.w / 2) * safeZoom + safePanX;
+        const headerOffset =
+          selectedFrameIds.length > 1
+            ? CANVAS_FRAME_HEADER_HEIGHT + 16
+            : CANVAS_FRAME_HEADER_HEIGHT;
+        const topY = (selectionWorldRect.y - headerOffset) * safeZoom + safePanY;
         const vw = viewportRef.current?.clientWidth ?? 1280;
-        const clampedX = Math.max(180, Math.min(vw - 180, centerX));
+        const halfPad = selectedFrameIds.length > 1 ? 230 : 180;
+        const clampedX = Math.max(halfPad, Math.min(vw - halfPad, centerX));
         const clampedY = Math.max(72, topY - 14);
         return { left: clampedX, top: clampedY };
       })()
@@ -1344,9 +1650,6 @@ export function InfiniteCanvasStudio({
           return (
             <div
               key={section.id}
-              ref={(el) => {
-                sectionPlateRefs.current[section.id] = el;
-              }}
               data-canvas-bg="true"
               className="absolute rounded-[22px] border border-[#1C1C21] bg-[#0E0E11]"
               style={{
@@ -1375,17 +1678,17 @@ export function InfiniteCanvasStudio({
           );
         })}
 
-        {/* 12 DRAGGABLE ARTBOARD FRAMES */}
+        {/* 12 DRAGGABLE ARTBOARD FRAMES (strict outer shell vs pure .export-surface separation) */}
         {CANVAS_FRAMES.map((frame) => {
           const pos = framePositions[frame.id];
-          const isSelected = selectedFrameId === frame.id;
+          const isSelected = selectedFrameIds.includes(frame.id);
           const activeTheme = frameThemeOverrides[frame.id] ?? theme;
           const h = measuredHeights[frame.id] ?? frame.estimatedHeight;
 
           return (
             <div
               key={frame.id}
-              className="group absolute"
+              className="canvas-frame-shell group absolute"
               style={{
                 left: pos.x,
                 top: pos.y,
@@ -1396,16 +1699,24 @@ export function InfiniteCanvasStudio({
               }}
               onClick={(e) => {
                 if (handActive) return;
+                if ((e.target as HTMLElement).closest('[data-frame-handle="true"]')) return;
                 e.stopPropagation();
-                setSelectedFrameId(frame.id);
+                if (e.shiftKey) {
+                  toggleFrameSelection(frame.id);
+                } else {
+                  setMultiExportMenuOpen(false);
+                  setSelectedFrameIds([frame.id]);
+                }
               }}
             >
-              {/* Figma-style Top Frame Title Label (drag handle!) */}
+              {/* Figma-style Top Frame Title Label (drag handle — ignored in exports) */}
               <div
+                data-frame-handle="true"
+                data-export-ignore="true"
                 onPointerDown={(e) => startFrameDrag(frame.id, e)}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  setSelectedFrameId(frame.id);
+                  setSelectedFrameIds([frame.id]);
                   fitFrame(frame.id, true);
                 }}
                 className={`xs-mono-tech mb-2 flex h-[20px] items-center justify-between gap-2 whitespace-nowrap ${
@@ -1426,37 +1737,77 @@ export function InfiniteCanvasStudio({
                 )}
               </div>
 
-              {/* Artboard outer ring + 1:1 authentic mockup */}
-              <div
-                ref={(el) => {
-                  frameElRefs.current[frame.id] = el;
-                }}
-                className={`relative rounded-[14px] transition-shadow duration-150 ${
-                  isSelected
-                    ? 'ring-[1.5px] ring-[#3B82F6] ring-offset-2 ring-offset-[#0E0E11]'
-                    : 'group-hover:ring-1 group-hover:ring-[#2A2A32]'
-                } ${handActive ? 'pointer-events-none' : 'pointer-events-auto'}`}
-              >
-                {renderFrameContent(frame.id, activeTheme)}
+              {/* Relative wrapper holds sibling selection ring overlay + isolated pure .export-surface */}
+              <div className="relative">
+                {/* Selection / hover ring sibling overlay — NEVER wraps or contaminates .export-surface */}
+                <div
+                  data-export-ignore="true"
+                  className={`pointer-events-none absolute -inset-[2px] z-10 rounded-[16px] transition-opacity duration-150 ${
+                    isSelected
+                      ? 'border-[1.5px] border-[#3B82F6] opacity-100 shadow-[0_0_0_2px_rgba(14,14,17,0.85)]'
+                      : 'border border-[#2A2A32] opacity-0 group-hover:opacity-100'
+                  }`}
+                />
+
+                {/* Pure 1:1 Export Surface (zero rings, borders, shadows, or editor chrome) */}
+                <div
+                  ref={(el) => {
+                    exportSurfaceRefs.current[frame.id] = el;
+                  }}
+                  className={`export-surface relative overflow-hidden rounded-[14px] ${
+                    handActive ? 'pointer-events-none' : 'pointer-events-auto'
+                  }`}
+                >
+                  {renderFrameContent(frame.id, activeTheme)}
+                </div>
               </div>
             </div>
           );
         })}
+
+        {/* Dashed outer group bounding box when 2+ frames are selected */}
+        {selectedFrameIds.length > 1 && selectionWorldRect && (
+          <div
+            data-export-ignore="true"
+            className="pointer-events-none absolute rounded-[18px]"
+            style={{
+              left: selectionWorldRect.x - 14,
+              top: selectionWorldRect.y - CANVAS_FRAME_HEADER_HEIGHT - 12,
+              width: selectionWorldRect.w + 28,
+              height: selectionWorldRect.h + CANVAS_FRAME_HEADER_HEIGHT + 26,
+              border: '1px dashed rgba(59, 130, 246, 0.55)',
+            }}
+          />
+        )}
       </div>
 
-      {/* SCREEN-SPACE CONSTANT CONTEXTUAL FRAME MINI-BAR (selected frame only) */}
-      {selectedFrameId && selectedFrameMeta && miniBarStyle && (
+      {/* MARQUEE / LASSO BOX SELECTION (screen-space overlay) */}
+      {marquee && (
+        <div
+          data-export-ignore="true"
+          className="pointer-events-none fixed z-30 rounded-[2px] border border-[#3B82F6] bg-[#3B82F6]/10"
+          style={{
+            left: marquee.x,
+            top: marquee.y,
+            width: marquee.w,
+            height: marquee.h,
+          }}
+        />
+      )}
+
+      {/* SCREEN-SPACE CONSTANT CONTEXTUAL FRAME MINI-BAR (1 frame) */}
+      {singleSelectedId && singleSelectedMeta && miniBarStyle && (
         <div
           data-canvas-hud="true"
           className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-[10px] border border-[#27272E] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md"
           style={{ left: miniBarStyle.left, top: miniBarStyle.top }}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {selectedFrameMeta.supportsThemeOverride && (
+          {singleSelectedMeta.supportsThemeOverride && (
             <>
               <div className="flex items-center gap-0.5">
                 {(['sync', 'light', 'dim', 'dark'] as const).map((opt) => {
-                  const active = opt === 'sync' ? !selectedOverride : selectedOverride === opt;
+                  const active = opt === 'sync' ? !singleOverride : singleOverride === opt;
                   return (
                     <button
                       key={opt}
@@ -1464,8 +1815,8 @@ export function InfiniteCanvasStudio({
                       title={opt === 'sync' ? 'Sync with global theme' : `Override: ${opt}`}
                       onClick={() =>
                         onSetFrameThemeOverride(
-                          selectedFrameId,
-                          selectedFrameMeta.title,
+                          [singleSelectedId],
+                          `Set ${singleSelectedMeta.title} Theme`,
                           opt === 'sync' ? undefined : opt
                         )
                       }
@@ -1475,11 +1826,7 @@ export function InfiniteCanvasStudio({
                           : 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
                       }`}
                     >
-                      {opt === 'sync' ? (
-                        'Sync'
-                      ) : (
-                        <ThemeMiniIcon theme={opt} />
-                      )}
+                      {opt === 'sync' ? 'Sync' : <ThemeMiniIcon theme={opt} />}
                     </button>
                   );
                 })}
@@ -1492,7 +1839,7 @@ export function InfiniteCanvasStudio({
             type="button"
             title="Zoom to focus (Shift+2)"
             aria-label="Zoom to focus"
-            onClick={() => fitFrame(selectedFrameId, true)}
+            onClick={() => fitFrame(singleSelectedId, true)}
             className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
           >
             <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -1500,9 +1847,9 @@ export function InfiniteCanvasStudio({
 
           <button
             type="button"
-            title="Copy PNG (2x)"
+            title={`Copy PNG (${exportScale}x)`}
             aria-label="Copy PNG"
-            onClick={() => handleCopyFrame(selectedFrameId)}
+            onClick={() => handleCopyFrame(singleSelectedId)}
             className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
           >
             <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -1511,13 +1858,131 @@ export function InfiniteCanvasStudio({
           <button
             type="button"
             disabled={exporting}
-            title="Download 2x PNG"
-            onClick={() => handleExportFrame(selectedFrameId)}
+            title={`Download ${exportScale}x PNG`}
+            onClick={() => handleExportFrame(singleSelectedId)}
             className="xs-ui-caption inline-flex h-6 items-center gap-1 rounded-[6px] bg-[#FAFAFA] px-2 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
           >
             <Download className="h-3 w-3" strokeWidth={1.75} />
-            <span>2x</span>
+            <span>{exportScale}x</span>
           </button>
+        </div>
+      )}
+
+      {/* SCREEN-SPACE CONSTANT CONTEXTUAL MULTI-SELECT BAR (2+ frames) */}
+      {selectedFrameIds.length > 1 && miniBarStyle && (
+        <div
+          data-canvas-hud="true"
+          className="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-[10px] border border-[#27272E] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md"
+          style={{ left: miniBarStyle.left, top: miniBarStyle.top }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <span className="xs-mono-tech inline-flex h-6 items-center rounded-[6px] bg-[#3B82F6]/15 px-2 text-[#93C5FD] whitespace-nowrap">
+            {selectedFrameIds.length} selected
+          </span>
+
+          {groupOverrideIds.length > 0 && (
+            <>
+              <span className="h-4 w-px bg-[#222227]" />
+              <div className="flex items-center gap-0.5">
+                {(['sync', 'light', 'dim', 'dark'] as const).map((opt) => {
+                  const active = sharedGroupOverride === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      title={
+                        opt === 'sync'
+                          ? `Sync ${groupOverrideIds.length} frames with global theme`
+                          : `Set ${groupOverrideIds.length} frames to ${opt}`
+                      }
+                      onClick={() =>
+                        onSetFrameThemeOverride(
+                          groupOverrideIds,
+                          `Set ${groupOverrideIds.length} frames Theme`,
+                          opt === 'sync' ? undefined : opt
+                        )
+                      }
+                      className={`xs-ui-caption inline-flex h-6 items-center gap-1 rounded-[6px] px-2 font-medium capitalize transition-colors ${
+                        active
+                          ? 'bg-[#222227] text-[#FAFAFA]'
+                          : 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                      }`}
+                    >
+                      {opt === 'sync' ? 'Sync' : <ThemeMiniIcon theme={opt} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          <span className="h-4 w-px bg-[#222227]" />
+
+          <button
+            type="button"
+            title="Zoom to selection (Shift+2)"
+            aria-label="Zoom to selection"
+            onClick={() => fitSelection(true)}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          >
+            <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </button>
+
+          <button
+            type="button"
+            disabled={exporting}
+            title={`Copy combined PNG (${exportScale}x)`}
+            aria-label="Copy combined PNG"
+            onClick={handleCopySelectedCombined}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA] disabled:opacity-50"
+          >
+            <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </button>
+
+          <div ref={multiExportBtnRef} className="relative">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => setMultiExportMenuOpen((o) => !o)}
+              className="xs-ui-caption inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-[6px] bg-[#FAFAFA] px-2 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
+            >
+              <Download className="h-3 w-3" strokeWidth={1.75} />
+              <span>Export {selectedFrameIds.length} PNG</span>
+              <ChevronDown className="h-3 w-3 opacity-70" strokeWidth={1.75} />
+            </button>
+
+            {multiExportMenuOpen && (
+              <div className="absolute right-0 top-[calc(100%+8px)] w-[252px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => handleExportSelectedCombined('canvas')}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Combined PNG (Canvas Layout)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => handleExportSelectedCombined('row')}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Combined PNG (Clean Row)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={handleExportSelectedSeparate}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1640,33 +2105,105 @@ export function InfiniteCanvasStudio({
           </button>
 
           {exportMenuOpen && (
-            <div className="absolute right-0 top-[calc(100%+8px)] w-[256px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
+            <div className="absolute right-0 top-[calc(100%+8px)] w-[276px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 p-1.5 shadow-2xl backdrop-blur-md">
+              {/* Scale & Backdrop settings */}
+              <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                <span className="xs-ui-caption text-[#A1A1AA]">Scale</span>
+                <SegmentedControl<'2' | '3' | '4'>
+                  size="xs"
+                  ariaLabel="Export resolution scale"
+                  value={String(exportScale) as '2' | '3' | '4'}
+                  onChange={(v) => setExportScale(Number(v) as ExportScale)}
+                  options={[
+                    { value: '2', label: '2x' },
+                    { value: '3', label: '3x' },
+                    { value: '4', label: '4x' },
+                  ]}
+                />
+              </div>
               <button
                 type="button"
-                disabled={!selectedFrameId}
-                onClick={() => selectedFrameId && handleExportFrame(selectedFrameId)}
-                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                onClick={() => setExportTransparent((t) => !t)}
+                className="xs-ui-caption flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
               >
-                <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                <span className="truncate">
-                  {selectedFrameMeta
-                    ? `Export Selected (${selectedFrameMeta.title})`
-                    : 'Export Selected Frame 2x'}
+                <span>Transparent background</span>
+                <span
+                  className={`inline-flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
+                    exportTransparent
+                      ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
+                      : 'border-[#3F3F46] bg-transparent'
+                  }`}
+                >
+                  {exportTransparent && <Check className="h-3 w-3" strokeWidth={2.5} />}
                 </span>
               </button>
+
+              <div className="my-1 h-px bg-[#1C1C21]" />
+
+              {selectedFrameIds.length > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={() => handleExportSelectedCombined('canvas')}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                  >
+                    <Download className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" strokeWidth={1.75} />
+                    <span className="truncate">
+                      Export {selectedFrameIds.length} Selected ({exportScale}x PNG)
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={() => handleExportSelectedCombined('row')}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#E4E4E7] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                  >
+                    <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                    <span className="truncate">Combined Clean Row ({exportScale}x)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    onClick={handleExportSelectedSeparate}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#E4E4E7] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                  >
+                    <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                    <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
+                  </button>
+                  <div className="my-1 h-px bg-[#1C1C21]" />
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!singleSelectedId || exporting}
+                  onClick={() => singleSelectedId && handleExportFrame(singleSelectedId)}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">
+                    {singleSelectedMeta
+                      ? `Export Selected (${singleSelectedMeta.title})`
+                      : `Export Selected Frame (${exportScale}x)`}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
+                disabled={exporting}
                 onClick={handleExportSectionBoard}
-                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21]"
+                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
               >
                 <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                <span>Export Full Section Board</span>
+                <span>Export Full Section Board ({exportScale}x)</span>
               </button>
               <div className="my-1 h-px bg-[#1C1C21]" />
               <button
                 type="button"
+                disabled={exporting}
                 onClick={handleDownloadCroppedAssets}
-                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21]"
+                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
               >
                 <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
                 <span>Download 400×400 &amp; 1500×500</span>
@@ -1924,7 +2461,7 @@ export function InfiniteCanvasStudio({
               {
                 label: 'Zoom to selection',
                 key: 'Shift+2',
-                action: () => (selectedFrameId ? fitFrame(selectedFrameId, true) : fitAll(true)),
+                action: () => fitSelection(true),
               },
             ].map((item) => (
               <button
