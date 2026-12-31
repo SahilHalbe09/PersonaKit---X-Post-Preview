@@ -430,3 +430,132 @@ export function renderCroppedAssetPng(
     img.src = src;
   });
 }
+
+function assertPngBlob(blob: Blob | null): Blob {
+  if (!blob) {
+    throw new Error('Could not encode PNG blob');
+  }
+  return blob;
+}
+
+export function buildExportSlug(baseFilename: string, scale?: number): string {
+  const now = new Date();
+  const stamp = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+    '-',
+    String(now.getHours()).padStart(2, '0'),
+    String(now.getMinutes()).padStart(2, '0'),
+  ].join('');
+  const clean = baseFilename.replace(/\.png$/i, '').replace(/-\dx$/i, '');
+  const scaleTag = scale ? `-${scale}x` : '';
+  return `${clean}${scaleTag}-${stamp}.png`;
+}
+
+export async function captureSingleFrameBlob(
+  element: HTMLElement,
+  requestedScale: ExportScale = 3,
+  transparent = false
+): Promise<{ blob: Blob; scale: number }> {
+  const { canvas, scale } = await captureElementToCanvas(element, {
+    requestedScale,
+    backgroundColor: transparent ? null : undefined,
+  });
+  const blob = assertPngBlob(await canvasToBlob(canvas));
+  return { blob, scale };
+}
+
+export async function captureMultipleFramesCombinedBlob(
+  items: FrameExportItem[],
+  layout: MultiExportLayout,
+  requestedScale: ExportScale = 3,
+  transparent = false
+): Promise<{ blob: Blob; clamped: boolean; scale: number }> {
+  const { canvas, clamped, scale } = await compositeFramesToCanvas(
+    items,
+    layout,
+    requestedScale,
+    transparent
+  );
+  const blob = assertPngBlob(await canvasToBlob(canvas));
+  return { blob, clamped, scale };
+}
+
+export async function captureSeparateFrameBlobs(
+  items: FrameExportItem[],
+  requestedScale: ExportScale = 3,
+  transparent = false
+): Promise<{ blob: Blob; filename: string }[]> {
+  const results: { blob: Blob; filename: string }[] = [];
+  for (const item of items) {
+    const { canvas } = await captureElementToCanvas(item.element, {
+      requestedScale,
+      backgroundColor: transparent ? null : undefined,
+    });
+    const blob = assertPngBlob(await canvasToBlob(canvas));
+    results.push({
+      blob,
+      filename: buildExportSlug(item.filename, requestedScale),
+    });
+  }
+  return results;
+}
+
+export function renderCroppedAssetBlob(
+  src: string,
+  targetWidth: number,
+  targetHeight: number,
+  zoom: number,
+  panXPercent: number,
+  panYPercent: number
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Could not initialize canvas context'));
+        return;
+      }
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const boxRatio = targetWidth / Math.max(1, targetHeight);
+      let drawW = targetWidth;
+      let drawH = targetHeight;
+      if (imgRatio > boxRatio) {
+        drawH = targetHeight;
+        drawW = drawH * imgRatio;
+      } else {
+        drawW = targetWidth;
+        drawH = drawW / imgRatio;
+      }
+
+      const tx = (panXPercent / 100) * targetWidth;
+      const ty = (panYPercent / 100) * targetHeight;
+
+      ctx.fillStyle = STUDIO_BACKDROP;
+      ctx.fillRect(0, 0, targetWidth, targetHeight);
+      ctx.save();
+      ctx.translate(targetWidth / 2 + tx, targetHeight / 2 + ty);
+      ctx.scale(zoom, zoom);
+      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Could not encode cropped PNG blob'));
+      }, 'image/png', 1.0);
+    };
+    img.onerror = () => reject(new Error('Failed to load image for crop export'));
+    img.src = src;
+  });
+}
+

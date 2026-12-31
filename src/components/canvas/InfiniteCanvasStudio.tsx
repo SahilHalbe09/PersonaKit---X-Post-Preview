@@ -12,11 +12,13 @@ import {
   ChevronDown,
   Copy,
   Download,
+  ExternalLink,
   FileImage,
   Files,
   Hand,
   HelpCircle,
   LayoutGrid,
+  Loader2,
   Maximize2,
   Minus,
   Moon,
@@ -48,17 +50,31 @@ import type {
 } from '../../types';
 import type { EdgeDiagnostics } from '../../utils/contrastChecker';
 import {
+  buildExportSlug,
+  captureMultipleFramesCombinedBlob,
+  captureSeparateFrameBlobs,
+  captureSingleFrameBlob,
   copyMultipleFramesToClipboard,
   copySingleFrameToClipboard,
   downloadDataUrl,
   exportMultipleFramesCombinedPng,
   exportSeparateFramesPng,
   exportSingleFramePng,
+  renderCroppedAssetBlob,
   renderCroppedAssetPng,
   type ExportScale,
   type FrameExportItem,
   type MultiExportLayout,
 } from '../../utils/exportPng';
+import {
+  disconnectDrive,
+  DriveError,
+  getActiveDriveClientId,
+  isDriveConnected,
+  saveBlobsToGoogleDrive,
+  setRuntimeDriveClientId,
+  subscribeDriveState,
+} from '../../utils/googleDrive';
 import { SegmentedControl } from '../ui/Controls';
 import { DesktopPostColumn, MobilePostFrame } from '../xstage/PostFormatScreens';
 import {
@@ -210,6 +226,49 @@ function ThemeMiniIcon({ theme }: { theme: XTheme }) {
   return <Moon className="h-3.5 w-3.5" strokeWidth={1.5} />;
 }
 
+function GoogleDriveIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 87.3 78" className={className} aria-hidden="true">
+      <path
+        d="M6.6 66.85l3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8H0c0 1.55.4 3.1 1.2 4.5l5.4 9.35z"
+        fill="#0066DA"
+      />
+      <path
+        d="M43.65 25L29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44A9.06 9.06 0 0 0 0 53h27.5L43.65 25z"
+        fill="#00AC47"
+      />
+      <path
+        d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.85 11.5 7.9 12.3z"
+        fill="#EA4335"
+      />
+      <path
+        d="M43.65 25L57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.45-4.5 1.2L43.65 25z"
+        fill="#00832D"
+      />
+      <path
+        d="M59.8 53H27.5L13.75 76.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2L59.8 53z"
+        fill="#2684FC"
+      />
+      <path
+        d="M73.4 26.5l-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25l16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5L73.4 26.5z"
+        fill="#FFBA00"
+      />
+    </svg>
+  );
+}
+
+type DriveToastState =
+  | { kind: 'uploading'; message: string }
+  | { kind: 'success'; message: string; link: string; isFolder: boolean }
+  | { kind: 'error'; message: string; canRetry: boolean };
+
+type DriveActionKind =
+  | { type: 'single'; frameId: CanvasFrameId }
+  | { type: 'multi-combined'; layout: MultiExportLayout }
+  | { type: 'multi-separate' }
+  | { type: 'section-board' }
+  | { type: 'cropped-assets' };
+
 export function InfiniteCanvasStudio({
   initialMode,
   media,
@@ -274,6 +333,7 @@ export function InfiniteCanvasStudio({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const exportSurfaceRefs = useRef<Partial<Record<CanvasFrameId, HTMLDivElement | null>>>({});
   const exportBtnRef = useRef<HTMLDivElement | null>(null);
+  const singleExportBtnRef = useRef<HTMLDivElement | null>(null);
   const multiExportBtnRef = useRef<HTMLDivElement | null>(null);
   const zoomMenuRef = useRef<HTMLDivElement | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
@@ -303,6 +363,7 @@ export function InfiniteCanvasStudio({
   );
   const [openPopover, setOpenPopover] = useState<DockPopoverId | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [singleExportMenuOpen, setSingleExportMenuOpen] = useState(false);
   const [multiExportMenuOpen, setMultiExportMenuOpen] = useState(false);
   const [exportScale, setExportScale] = useState<ExportScale>(3);
   const [exportTransparent, setExportTransparent] = useState(false);
@@ -312,6 +373,26 @@ export function InfiniteCanvasStudio({
   const [smartImport, setSmartImport] = useState<SmartImportNotice | null>(null);
   const smartTimerRef = useRef<number | null>(null);
   const [exporting, setExporting] = useState(false);
+
+  // Optional Google Drive session state (in-memory only)
+  const [driveConnected, setDriveConnected] = useState(() => isDriveConnected());
+  const [driveToast, setDriveToast] = useState<DriveToastState | null>(null);
+  const driveToastTimerRef = useRef<number | null>(null);
+  const lastDriveActionRef = useRef<DriveActionKind | null>(null);
+  const [driveConfigOpen, setDriveConfigOpen] = useState(false);
+  const [driveClientIdDraft, setDriveClientIdDraft] = useState('');
+
+  useEffect(() => {
+    return subscribeDriveState(() => {
+      setDriveConnected(isDriveConnected());
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (driveToastTimerRef.current) window.clearTimeout(driveToastTimerRef.current);
+    };
+  }, []);
 
   // Dragging refs
   const panDragRef = useRef<{
@@ -588,8 +669,13 @@ export function InfiniteCanvasStudio({
       const typing = isTypingTarget(e.target);
 
       if (e.key === 'Escape') {
+        if (driveConfigOpen) {
+          setDriveConfigOpen(false);
+          return;
+        }
         setOpenPopover(null);
         setExportMenuOpen(false);
+        setSingleExportMenuOpen(false);
         setMultiExportMenuOpen(false);
         setZoomMenuOpen(false);
         setShortcutsOpen(false);
@@ -710,7 +796,7 @@ export function InfiniteCanvasStudio({
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onBlur);
     };
-  }, [fitAll, fitSelection, isMac, onFrameDragEnd, onRedo, onToggleSafeZones, onUndo, resetZoom100, stepZoom]);
+  }, [driveConfigOpen, fitAll, fitSelection, isMac, onFrameDragEnd, onRedo, onToggleSafeZones, onUndo, resetZoom100, stepZoom]);
 
   // Flush any pending debounced text edits immediately when leaving an input/editor
   useEffect(() => {
@@ -841,6 +927,13 @@ export function InfiniteCanvasStudio({
         setExportMenuOpen(false);
       }
       if (
+        singleExportMenuOpen &&
+        singleExportBtnRef.current &&
+        !singleExportBtnRef.current.contains(target)
+      ) {
+        setSingleExportMenuOpen(false);
+      }
+      if (
         multiExportMenuOpen &&
         multiExportBtnRef.current &&
         !multiExportBtnRef.current.contains(target)
@@ -861,7 +954,7 @@ export function InfiniteCanvasStudio({
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [exportMenuOpen, multiExportMenuOpen, zoomMenuOpen, openPopover]);
+  }, [exportMenuOpen, singleExportMenuOpen, multiExportMenuOpen, zoomMenuOpen, openPopover]);
 
   // Canvas Background Pointer Handlers (Panning)
   const handActive = tool === 'hand' || spaceDown;
@@ -1441,6 +1534,191 @@ export function InfiniteCanvasStudio({
     }
   };
 
+  // Optional 100% client-side "Save to Google Drive" pipeline (reuses selection-free high-DPI Blob engine)
+  const setTimedDriveToast = (state: DriveToastState, autoDismissMs?: number) => {
+    if (driveToastTimerRef.current) {
+      window.clearTimeout(driveToastTimerRef.current);
+      driveToastTimerRef.current = null;
+    }
+    setDriveToast(state);
+    if (autoDismissMs) {
+      driveToastTimerRef.current = window.setTimeout(() => {
+        setDriveToast(null);
+      }, autoDismissMs);
+    }
+  };
+
+  const handleDisconnectDrive = () => {
+    disconnectDrive();
+    onNotify('Disconnected Google Drive');
+  };
+
+  const executeDriveAction = async (action: DriveActionKind) => {
+    lastDriveActionRef.current = action;
+    setExportMenuOpen(false);
+    setSingleExportMenuOpen(false);
+    setMultiExportMenuOpen(false);
+
+    if (!getActiveDriveClientId()) {
+      setDriveConfigOpen(true);
+      return;
+    }
+
+    setExporting(true);
+    setTimedDriveToast({ kind: 'uploading', message: 'Saving to Google Drive...' });
+
+    try {
+      let files: { blob: Blob; filename: string }[] = [];
+      let clamped = false;
+
+      if (action.type === 'single') {
+        const el = exportSurfaceRefs.current[action.frameId];
+        const meta = CANVAS_FRAME_MAP[action.frameId];
+        if (!el || !meta) throw new DriveError('api', 'Frame not found');
+        const { blob, scale } = await captureSingleFrameBlob(el, exportScale, exportTransparent);
+        files = [{ blob, filename: buildExportSlug(meta.exportName, scale) }];
+      } else if (action.type === 'multi-combined') {
+        const items = collectExportItems(selectedFrameIds);
+        if (items.length === 0) throw new DriveError('api', 'Select frames first');
+        const suffix = action.layout === 'row' ? 'row' : 'selection';
+        const res = await captureMultipleFramesCombinedBlob(
+          items,
+          action.layout,
+          exportScale,
+          exportTransparent
+        );
+        clamped = res.clamped;
+        files = [
+          {
+            blob: res.blob,
+            filename: buildExportSlug(`xstage-${suffix}-${items.length}-frames`, exportScale),
+          },
+        ];
+      } else if (action.type === 'multi-separate') {
+        const items = collectExportItems(selectedFrameIds);
+        if (items.length === 0) throw new DriveError('api', 'Select frames first');
+        setTimedDriveToast({
+          kind: 'uploading',
+          message: `Rendering ${items.length} frames...`,
+        });
+        files = await captureSeparateFrameBlobs(items, exportScale, exportTransparent);
+      } else if (action.type === 'section-board') {
+        const sectionId: CanvasSectionId =
+          activeCameraTab === 'all'
+            ? selectedFrameIds[0]
+              ? CANVAS_FRAME_MAP[selectedFrameIds[0]].sectionId
+              : 'identity'
+            : activeCameraTab;
+        const section = CANVAS_SECTIONS.find((s) => s.id === sectionId);
+        if (!section) throw new DriveError('api', 'Section not found');
+        const items = collectExportItems(section.frameIds);
+        if (items.length === 0) throw new DriveError('api', 'No frames found in section');
+        const res = await captureMultipleFramesCombinedBlob(
+          items,
+          'canvas',
+          exportScale,
+          exportTransparent
+        );
+        clamped = res.clamped;
+        files = [
+          {
+            blob: res.blob,
+            filename: buildExportSlug(`xstage-${sectionId}-board`, exportScale),
+          },
+        ];
+      } else if (action.type === 'cropped-assets') {
+        const [pfpBlob, bannerBlob] = await Promise.all([
+          renderCroppedAssetBlob(
+            effectiveMedia.pfpUrl,
+            400,
+            400,
+            effectiveMedia.pfpZoom,
+            effectiveMedia.pfpPanX,
+            effectiveMedia.pfpPanY
+          ),
+          renderCroppedAssetBlob(
+            effectiveMedia.bannerUrl,
+            1500,
+            500,
+            effectiveMedia.bannerZoom,
+            effectiveMedia.bannerPanX,
+            effectiveMedia.bannerPanY
+          ),
+        ]);
+        files = [
+          { blob: pfpBlob, filename: buildExportSlug('xstage-avatar-400x400') },
+          { blob: bannerBlob, filename: buildExportSlug('xstage-banner-1500x500') },
+        ];
+      }
+
+      const result = await saveBlobsToGoogleDrive(files, (current, total) => {
+        setTimedDriveToast({
+          kind: 'uploading',
+          message:
+            total > 1
+              ? `Uploading ${current}/${total} to Drive...`
+              : 'Saving to Google Drive...',
+        });
+      });
+
+      const msg =
+        result.files.length > 1
+          ? `Saved ${result.files.length} files to XStage Exports`
+          : clamped
+          ? 'Saved to XStage Exports (clamped to 12000px)'
+          : 'Saved to XStage Exports';
+
+      setTimedDriveToast(
+        {
+          kind: 'success',
+          message: msg,
+          link: result.primaryLink,
+          isFolder: result.files.length > 1,
+        },
+        9000
+      );
+    } catch (err) {
+      if (err instanceof DriveError) {
+        if (err.code === 'unconfigured') {
+          setDriveToast(null);
+          setDriveConfigOpen(true);
+        } else {
+          setTimedDriveToast(
+            {
+              kind: 'error',
+              message: err.message,
+              canRetry: true,
+            },
+            9000
+          );
+        }
+      } else {
+        setTimedDriveToast(
+          {
+            kind: 'error',
+            message: 'Upload failed',
+            canRetry: true,
+          },
+          9000
+        );
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleSaveRuntimeClientId = () => {
+    const trimmed = driveClientIdDraft.trim();
+    if (!trimmed) return;
+    setRuntimeDriveClientId(trimmed);
+    setDriveConfigOpen(false);
+    setDriveClientIdDraft('');
+    const pending = lastDriveActionRef.current;
+    if (pending) {
+      void executeDriveAction(pending);
+    }
+  };
+
   const focusPostFormat = (format: PostFormatId) => {
     const target: CanvasFrameId =
       format === 'article'
@@ -1855,16 +2133,70 @@ export function InfiniteCanvasStudio({
             <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
 
-          <button
-            type="button"
-            disabled={exporting}
-            title={`Download ${exportScale}x PNG`}
-            onClick={() => handleExportFrame(singleSelectedId)}
-            className="xs-ui-caption inline-flex h-6 items-center gap-1 rounded-[6px] bg-[#FAFAFA] px-2 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
-          >
-            <Download className="h-3 w-3" strokeWidth={1.75} />
-            <span>{exportScale}x</span>
-          </button>
+          <div ref={singleExportBtnRef} className="relative flex items-center">
+            <button
+              type="button"
+              disabled={exporting}
+              title={`Download ${exportScale}x PNG`}
+              onClick={() => handleExportFrame(singleSelectedId)}
+              className="xs-ui-caption inline-flex h-6 items-center gap-1 rounded-l-[6px] bg-[#FAFAFA] pl-2 pr-1.5 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
+            >
+              <Download className="h-3 w-3" strokeWidth={1.75} />
+              <span>{exportScale}x</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              aria-label="More export options"
+              onClick={() => setSingleExportMenuOpen((o) => !o)}
+              className="inline-flex h-6 items-center rounded-r-[6px] border-l border-[#09090B]/15 bg-[#FAFAFA] px-1 text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
+            >
+              <ChevronDown className="h-3 w-3 opacity-80" strokeWidth={1.75} />
+            </button>
+
+            {singleExportMenuOpen && (
+              <div className="absolute right-0 top-[calc(100%+8px)] w-[228px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => {
+                    setSingleExportMenuOpen(false);
+                    void handleExportFrame(singleSelectedId);
+                  }}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span>Download PNG ({exportScale}x)</span>
+                </button>
+                <div className="my-1 h-px bg-[#1C1C21]" />
+                <button
+                  type="button"
+                  disabled={exporting}
+                  title="Uploads directly from your browser to your Drive"
+                  onClick={() => void executeDriveAction({ type: 'single', frameId: singleSelectedId })}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>Save to Google Drive</span>
+                </button>
+                {driveConnected && (
+                  <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                    <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      Drive connected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectDrive}
+                      className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1980,6 +2312,61 @@ export function InfiniteCanvasStudio({
                   <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
                   <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
                 </button>
+                <div className="my-1 h-px bg-[#1C1C21]" />
+                <div className="px-2.5 pb-0.5 pt-1">
+                  <span className="xs-mono-tech text-[10px] uppercase tracking-wider text-[#71717A]">
+                    Google Drive
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  title="Uploads directly from your browser to your Drive"
+                  onClick={() =>
+                    void executeDriveAction({ type: 'multi-combined', layout: 'canvas' })
+                  }
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Save to Google Drive</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  title="Uploads directly from your browser to your Drive"
+                  onClick={() =>
+                    void executeDriveAction({ type: 'multi-combined', layout: 'row' })
+                  }
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Clean Row to Drive</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  title="Uploads directly from your browser to your Drive"
+                  onClick={() => void executeDriveAction({ type: 'multi-separate' })}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Separate PNGs to Drive</span>
+                </button>
+                {driveConnected && (
+                  <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                    <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      Drive connected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectDrive}
+                      className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2208,6 +2595,80 @@ export function InfiniteCanvasStudio({
                 <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
                 <span>Download 400×400 &amp; 1500×500</span>
               </button>
+
+              <div className="my-1 h-px bg-[#1C1C21]" />
+              <div className="px-2.5 pb-0.5 pt-1">
+                <span className="xs-mono-tech text-[10px] uppercase tracking-wider text-[#71717A]">
+                  Google Drive
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={exporting}
+                title="Uploads directly from your browser to your Drive"
+                onClick={() => {
+                  if (selectedFrameIds.length > 1) {
+                    void executeDriveAction({ type: 'multi-combined', layout: 'canvas' });
+                  } else if (singleSelectedId) {
+                    void executeDriveAction({ type: 'single', frameId: singleSelectedId });
+                  } else {
+                    void executeDriveAction({ type: 'section-board' });
+                  }
+                }}
+                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+              >
+                <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  {selectedFrameIds.length > 1
+                    ? `Save ${selectedFrameIds.length} Selected to Drive`
+                    : singleSelectedMeta
+                    ? 'Save to Google Drive'
+                    : 'Save Board to Drive'}
+                </span>
+              </button>
+
+              {selectedFrameIds.length > 1 && (
+                <button
+                  type="button"
+                  disabled={exporting}
+                  title="Uploads directly from your browser to your Drive"
+                  onClick={() => void executeDriveAction({ type: 'multi-separate' })}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">
+                    Save {selectedFrameIds.length} Separate to Drive
+                  </span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={exporting}
+                title="Uploads directly from your browser to your Drive"
+                onClick={() => void executeDriveAction({ type: 'cropped-assets' })}
+                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+              >
+                <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <span className="truncate">Save 400×400 &amp; 1500×500 to Drive</span>
+              </button>
+
+              {driveConnected && (
+                <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                  <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    Drive connected
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDisconnectDrive}
+                    className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2542,6 +3003,138 @@ export function InfiniteCanvasStudio({
                   Use as {target}
                 </button>
               ))}
+          </div>
+        </div>
+      )}
+
+      {/* GOOGLE DRIVE UPLOAD STATUS TOAST (Bottom-Left) */}
+      {driveToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-canvas-hud="true"
+          className="fixed bottom-16 left-3 z-[125] flex items-center gap-2.5 rounded-xl border border-[#27272E] bg-[#111114]/95 px-3 py-2 text-[12px] font-medium text-[#FAFAFA] shadow-2xl backdrop-blur-md lg:bottom-4 lg:left-4"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {driveToast.kind === 'uploading' && (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#A1A1AA]" strokeWidth={1.75} />
+          )}
+          {driveToast.kind === 'success' && (
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400" aria-hidden="true" />
+          )}
+          {driveToast.kind === 'error' && (
+            <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />
+          )}
+          <span>{driveToast.message}</span>
+
+          {driveToast.kind === 'success' && (
+            <>
+              <span className="h-3.5 w-px bg-[#27272E]" aria-hidden="true" />
+              <a
+                href={driveToast.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold text-[#93C5FD] transition-colors hover:bg-[#1C1C21] hover:text-[#BFDBFE]"
+              >
+                <span>Open in Drive</span>
+                <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+              </a>
+            </>
+          )}
+
+          {driveToast.kind === 'error' && driveToast.canRetry && lastDriveActionRef.current && (
+            <>
+              <span className="h-3.5 w-px bg-[#27272E]" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => {
+                  const last = lastDriveActionRef.current;
+                  if (last) void executeDriveAction(last);
+                }}
+                className="rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold text-[#FAFAFA] transition-colors hover:bg-[#222227]"
+              >
+                Retry
+              </button>
+            </>
+          )}
+
+          {driveToast.kind !== 'uploading' && (
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setDriveToast(null)}
+              className="ml-0.5 rounded-[5px] p-0.5 text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+            >
+              <X className="h-3 w-3" strokeWidth={1.75} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* MINIMAL UNCONFIGURED GOOGLE DRIVE CLIENT ID MODAL */}
+      {driveConfigOpen && (
+        <div
+          data-canvas-hud="true"
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-[#09090B]/70 p-4 backdrop-blur-[2px]"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setDriveConfigOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Configure Google Drive"
+            className="w-full max-w-[380px] rounded-2xl border border-[#222227] bg-[#111114] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <GoogleDriveIcon className="h-4 w-4 shrink-0" />
+                <h2 className="xs-ui-label text-[#FAFAFA]">Google Drive setup</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setDriveConfigOpen(false)}
+                className="rounded-[6px] p-1 text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+              </button>
+            </div>
+            <p className="xs-ui-caption mb-3 leading-relaxed text-[#A1A1AA]">
+              Add <span className="xs-mono-tech text-[#E4E4E7]">VITE_GOOGLE_CLIENT_ID</span> in{' '}
+              <span className="xs-mono-tech text-[#E4E4E7]">.env</span> to enable direct Drive
+              uploads.
+            </p>
+            <label className="xs-mono-tech mb-1.5 block text-[10px] uppercase tracking-wider text-[#71717A]">
+              Temporary Client ID (session only)
+            </label>
+            <input
+              type="text"
+              value={driveClientIdDraft}
+              onChange={(e) => setDriveClientIdDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSaveRuntimeClientId();
+              }}
+              placeholder="123456-abc.apps.googleusercontent.com"
+              className="xs-mono-tech mb-4 w-full rounded-[8px] border border-[#222227] bg-[#09090B] px-3 py-2 text-[12px] text-[#FAFAFA] placeholder:text-[#52525B] focus:border-[#3F3F46] focus:outline-none"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDriveConfigOpen(false)}
+                className="xs-ui-caption rounded-[8px] border border-[#222227] px-3 py-1.5 font-medium text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!driveClientIdDraft.trim()}
+                onClick={handleSaveRuntimeClientId}
+                className="xs-ui-caption rounded-[8px] bg-[#FAFAFA] px-3 py-1.5 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-40"
+              >
+                Continue
+              </button>
+            </div>
           </div>
         </div>
       )}
