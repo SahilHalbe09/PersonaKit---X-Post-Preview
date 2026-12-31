@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  CompareBoardState,
   MediaAssetState,
   PostStudioState,
   ProfileIdentity,
@@ -20,6 +21,7 @@ export interface StudioDocument {
   framePositions: Record<CanvasFrameId, Point>;
   frameThemeOverrides: Partial<Record<CanvasFrameId, XTheme>>;
   compareMode: 'A' | 'B';
+  compareState: CompareBoardState;
 }
 
 export interface HistoryEntry<T> {
@@ -56,6 +58,15 @@ function collectBlobUrls(doc: StudioDocument, out: Set<string>) {
   push(doc.postState.quotePost.imageUrl);
   for (const slide of doc.postState.carouselSlides) {
     push(slide.url);
+  }
+  for (const variant of doc.compareState.variants) {
+    push(variant.overrides.avatarUrl);
+    push(variant.overrides.bannerUrl);
+    if (variant.overrides.postMediaUrls) {
+      for (const u of variant.overrides.postMediaUrls) {
+        push(u);
+      }
+    }
   }
 }
 

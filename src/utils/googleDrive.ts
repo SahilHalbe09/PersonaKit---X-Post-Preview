@@ -1,3 +1,5 @@
+export const GOOGLE_DRIVE_EXPORT_ENABLED = false;
+
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const DRIVE_EXPORT_FOLDER_NAME = 'XStage Exports';
 
@@ -97,6 +99,9 @@ function clearDriveSessionMemory(): void {
  * hasn't finished downloading yet.
  */
 async function ensureGisLoaded(): Promise<void> {
+  if (!GOOGLE_DRIVE_EXPORT_ENABLED) {
+    throw new DriveError('unconfigured', 'Google Drive export is currently disabled');
+  }
   if (typeof window === 'undefined') {
     throw new DriveError('script_load', 'Google Drive requires a browser environment');
   }
@@ -365,6 +370,9 @@ export async function saveBlobsToGoogleDrive(
   items: { blob: Blob; filename: string }[],
   onProgress?: (completed: number, total: number) => void
 ): Promise<DriveBatchResult> {
+  if (!GOOGLE_DRIVE_EXPORT_ENABLED) {
+    throw new DriveError('unconfigured', 'Google Drive export is currently disabled');
+  }
   if (items.length === 0) {
     throw new DriveError('api', 'No files to upload');
   }

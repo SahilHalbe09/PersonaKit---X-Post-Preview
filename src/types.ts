@@ -346,3 +346,64 @@ export interface PersistedXStageState {
   bannerHeight?: number;
 }
 
+export type CompareSurfaceMode =
+  | 'feed-post'
+  | 'desktop-profile'
+  | 'mobile-profile'
+  | 'hover-card'
+  | 'pfp-matrix'
+  | 'banner-strip';
+
+export type ComparePostFormat =
+  | 'single-media'
+  | 'text-only'
+  | 'long-post'
+  | 'carousel'
+  | 'article'
+  | 'link-card'
+  | 'quote-post';
+
+export type CompareVariantStatus = 'active' | 'shortlist' | 'eliminated' | 'winner';
+
+export type CompareThemeOverride = 'light' | 'dim' | 'lights-out';
+
+export interface CompareVariantOverrides {
+  avatarUrl?: string;
+  bannerUrl?: string;
+  postMediaUrls?: string[];
+  displayName?: string;
+  handle?: string;
+  bio?: string;
+  badgeType?: VerifiedBadgeType;
+  postText?: string;
+  articleTitle?: string;
+  linkTitle?: string;
+  linkDomain?: string;
+  themeOverride?: CompareThemeOverride;
+}
+
+export interface CompareVariant {
+  id: string;
+  label: string;
+  status: CompareVariantStatus;
+  formatType?: ComparePostFormat;
+  overrides: CompareVariantOverrides;
+}
+
+export interface CompareBoardState {
+  surfaceMode: CompareSurfaceMode;
+  columns: number;
+  variants: CompareVariant[];
+  statusFilter: 'all' | 'shortlist' | 'winner';
+  hideEliminated: boolean;
+}
+
+export const COMPARE_BOARD_STORAGE_KEY = 'xstage_compare_board_v1';
+
+export function mapCompareThemeToXTheme(
+  override: CompareThemeOverride | undefined,
+  globalTheme: XTheme
+): XTheme {
+  if (!override) return globalTheme;
+  return override === 'lights-out' ? 'dark' : override;
+}

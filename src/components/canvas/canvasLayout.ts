@@ -1,4 +1,6 @@
-export type CanvasSectionId = 'identity' | 'feed' | 'posts';
+import type { CompareBoardState, CompareSurfaceMode } from '../../types';
+
+export type CanvasSectionId = 'identity' | 'feed' | 'posts' | 'compare';
 
 export type CanvasFrameId =
   | 'desktop-profile'
@@ -315,3 +317,86 @@ export function computeFitCamera(
   const panY = paddingTop + (availH - bounds.h * zoom) / 2 - bounds.y * zoom;
   return { panX, panY, zoom };
 }
+
+export function getCompareCardWidth(mode: CompareSurfaceMode): number {
+  switch (mode) {
+    case 'feed-post':
+      return 600;
+    case 'desktop-profile':
+      return 600;
+    case 'mobile-profile':
+      return 390;
+    case 'hover-card':
+      return 360;
+    case 'pfp-matrix':
+      return 340;
+    case 'banner-strip':
+      return 560;
+  }
+}
+
+export function getCompareCardEstimatedHeight(mode: CompareSurfaceMode): number {
+  switch (mode) {
+    case 'feed-post':
+      return 480;
+    case 'desktop-profile':
+      return 740;
+    case 'mobile-profile':
+      return 660;
+    case 'hover-card':
+      return 340;
+    case 'pfp-matrix':
+      return 300;
+    case 'banner-strip':
+      return 330;
+  }
+}
+
+export const COMPARE_SECTION_GAP_TOP = 140;
+export const COMPARE_SECTION_PADDING = 44;
+export const COMPARE_TOOLBAR_HEIGHT = 64;
+export const COMPARE_GRID_GAP_X = 28;
+export const COMPARE_GRID_GAP_Y = 32;
+
+export function getVisibleCompareVariants(compareState: CompareBoardState) {
+  return compareState.variants.filter((v) => {
+    if (compareState.hideEliminated && v.status === 'eliminated') return false;
+    if (compareState.statusFilter === 'shortlist') {
+      return v.status === 'shortlist' || v.status === 'winner';
+    }
+    if (compareState.statusFilter === 'winner') {
+      return v.status === 'winner';
+    }
+    return true;
+  });
+}
+
+export function computeCompareSectionBounds(
+  otherSectionBounds: Rect[],
+  compareState: CompareBoardState
+): Rect {
+  const maxBottom = otherSectionBounds.reduce(
+    (acc, r) => Math.max(acc, r.y + r.h),
+    1500
+  );
+  const y = maxBottom + COMPARE_SECTION_GAP_TOP;
+  const x = 0;
+
+  const cols = Math.max(2, Math.min(5, compareState.columns || 3));
+  const cardW = getCompareCardWidth(compareState.surfaceMode);
+  const cardH = getCompareCardEstimatedHeight(compareState.surfaceMode);
+  const visibleCount = Math.max(1, getVisibleCompareVariants(compareState).length);
+  const rows = Math.ceil(visibleCount / cols);
+
+  const innerW = cols * cardW + (cols - 1) * COMPARE_GRID_GAP_X;
+  const w = Math.max(1240, innerW + COMPARE_SECTION_PADDING * 2);
+  const h =
+    COMPARE_SECTION_PADDING * 2 +
+    COMPARE_TOOLBAR_HEIGHT +
+    rows * cardH +
+    Math.max(0, rows - 1) * COMPARE_GRID_GAP_Y +
+    36;
+
+  return { x, y, w, h };
+}
+

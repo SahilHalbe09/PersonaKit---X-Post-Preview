@@ -28,6 +28,7 @@ import {
   RotateCcw,
   Rows3,
   Scan,
+  Search,
   Sun,
   Sunset,
   Undo2,
@@ -37,6 +38,11 @@ import {
 import type {
   ArticleData,
   AvatarSampleKey,
+  CompareBoardState,
+  ComparePostFormat,
+  CompareVariant,
+  CompareVariantOverrides,
+  CompareVariantStatus,
   LinkCardData,
   MediaAssetState,
   PostFormatId,
@@ -48,6 +54,13 @@ import type {
   StudioMode,
   XTheme,
 } from '../../types';
+import {
+  classifyAspectRoute,
+  clipboardEventHasImage,
+  extractImagesFromClipboardEvent,
+  readImagesFromSystemClipboard,
+  type ExtractedClipboardImage,
+} from '../../utils/clipboardImages';
 import type { EdgeDiagnostics } from '../../utils/contrastChecker';
 import {
   buildExportSlug,
@@ -70,11 +83,22 @@ import {
   disconnectDrive,
   DriveError,
   getActiveDriveClientId,
+  GOOGLE_DRIVE_EXPORT_ENABLED,
   isDriveConnected,
   saveBlobsToGoogleDrive,
   setRuntimeDriveClientId,
   subscribeDriveState,
 } from '../../utils/googleDrive';
+import {
+  CATEGORY_ORDER,
+  formatBindingParts,
+  getCommandDisplayParts,
+  getCommandTooltip,
+  loadRecentCommandIds,
+  matchesBinding,
+  recordRecentCommandId,
+  type StudioCommand,
+} from '../../utils/shortcuts';
 import { SegmentedControl } from '../ui/Controls';
 import { DesktopPostColumn, MobilePostFrame } from '../xstage/PostFormatScreens';
 import {
@@ -88,15 +112,19 @@ import {
   WhoToFollowScreen,
 } from '../xstage/XScreens';
 import { CanvasDockPopovers, type DockPopoverId } from './CanvasDockPopovers';
+import { CommandPalette } from './CommandPalette';
+import { CompareBoardSection } from './CompareBoardSection';
 import {
   CANVAS_FRAME_HEADER_HEIGHT,
   CANVAS_FRAME_MAP,
   CANVAS_FRAMES,
   CANVAS_SECTIONS,
   clampZoom,
+  computeCompareSectionBounds,
   computeFitCamera,
   getBoundsForFrames,
   getFrameRect,
+  getVisibleCompareVariants,
   unionRects,
   type CanvasFrameId,
   type CanvasSectionId,
@@ -177,25 +205,38 @@ interface InfiniteCanvasStudioProps {
   onResetContent: () => void;
   onResetAll: () => void;
   onNotify: (msg: string) => void;
+  compareState: CompareBoardState;
+  onUpdateCompareConfig: (patch: Partial<CompareBoardState>) => void;
+  onAddCompareVariant: () => void;
+  onUpdateCompareVariant: (
+    variantId: string,
+    patch: {
+      label?: string;
+      status?: CompareVariantStatus;
+      formatType?: ComparePostFormat;
+      overrides?: Partial<CompareVariantOverrides>;
+    },
+    discrete?: boolean
+  ) => void;
+  onDuplicateCompareVariant: (variantId: string) => void;
+  onDeleteCompareVariant: (variantId: string) => void;
+  onClearEliminatedVariants: () => void;
+  onResetCompareBoard: () => void;
+  onSpawnThemeMatrix: () => void;
+  onSpawnFormatMatrix: () => void;
+  onSplitBulkCopyToVariants: (slot: 'postText' | 'bio' | 'displayName', rawText: string) => void;
+  onUploadVariantMedia: (variantId: string, slot: 'avatar' | 'banner' | 'post', file: File) => void;
+  onAddCompareFiles: (files: FileList | File[]) => void;
+  onCreateVariantsFromImages: (images: ExtractedClipboardImage[]) => void;
+  onApplyImagesToVariant: (variantId: string, images: ExtractedClipboardImage[]) => void;
+  onMoveCarouselSlidesToCompare: (images: ExtractedClipboardImage[]) => void;
+  onPasteAvatar: (img: ExtractedClipboardImage) => void;
+  onPasteBanner: (img: ExtractedClipboardImage) => void;
+  onPastePostImage: (img: ExtractedClipboardImage) => void;
+  onPasteCarouselImages: (images: ExtractedClipboardImage[]) => void;
 }
 
-const SHORTCUTS = [
-  { keys: '⌘Z / Ctrl+Z', label: 'Undo' },
-  { keys: '⌘⇧Z / Ctrl+Y', label: 'Redo' },
-  { keys: 'V / H', label: 'Select / Hand tool' },
-  { keys: 'Space + Drag', label: 'Temporary pan' },
-  { keys: 'Scroll', label: 'Pan X & Y' },
-  { keys: 'Ctrl/Cmd + Scroll', label: 'Cursor-anchored zoom' },
-  { keys: 'Shift+Click / Drag', label: 'Multi-select' },
-  { keys: '⌘A / Ctrl+A', label: 'Select all' },
-  { keys: 'Shift + 1', label: 'Fit all sections' },
-  { keys: 'Shift + 2', label: 'Zoom to selection' },
-  { keys: '0', label: 'Reset zoom to 100%' },
-  { keys: '+ / −', label: 'Step zoom' },
-  { keys: 'S', label: 'Toggle safe zones' },
-  { keys: 'Cmd/Ctrl + V', label: 'Smart paste image' },
-  { keys: 'Esc', label: 'Close popover / deselect' },
-];
+// Shortcuts are driven solely by the unified `studioCommands` registry below.
 
 function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
@@ -267,7 +308,15 @@ type DriveActionKind =
   | { type: 'multi-combined'; layout: MultiExportLayout }
   | { type: 'multi-separate' }
   | { type: 'section-board' }
-  | { type: 'cropped-assets' };
+  | { type: 'cropped-assets' }
+  | { type: 'compare-variants'; variants: CompareVariant[]; label: string };
+
+interface PasteRerouteToast {
+  images: ExtractedClipboardImage[];
+  assigned: 'avatar' | 'banner' | 'post' | 'carousel' | 'compare';
+  message: string;
+  isMultiCarousel?: boolean;
+}
 
 export function InfiniteCanvasStudio({
   initialMode,
@@ -328,10 +377,31 @@ export function InfiniteCanvasStudio({
   onResetContent,
   onResetAll,
   onNotify,
+  compareState,
+  onUpdateCompareConfig,
+  onAddCompareVariant,
+  onUpdateCompareVariant,
+  onDuplicateCompareVariant,
+  onDeleteCompareVariant,
+  onClearEliminatedVariants,
+  onResetCompareBoard,
+  onSpawnThemeMatrix,
+  onSpawnFormatMatrix,
+  onSplitBulkCopyToVariants,
+  onUploadVariantMedia,
+  onAddCompareFiles,
+  onCreateVariantsFromImages,
+  onApplyImagesToVariant,
+  onMoveCarouselSlidesToCompare,
+  onPasteAvatar,
+  onPasteBanner,
+  onPastePostImage,
+  onPasteCarouselImages,
 }: InfiniteCanvasStudioProps) {
   const isMac = useMemo(() => isMacPlatform(), []);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const exportSurfaceRefs = useRef<Partial<Record<CanvasFrameId, HTMLDivElement | null>>>({});
+  const compareExportSurfaceRefs = useRef<Record<string, HTMLElement | null>>({});
   const exportBtnRef = useRef<HTMLDivElement | null>(null);
   const singleExportBtnRef = useRef<HTMLDivElement | null>(null);
   const multiExportBtnRef = useRef<HTMLDivElement | null>(null);
@@ -372,10 +442,22 @@ export function InfiniteCanvasStudio({
   const [dragOverCanvas, setDragOverCanvas] = useState(false);
   const [smartImport, setSmartImport] = useState<SmartImportNotice | null>(null);
   const smartTimerRef = useRef<number | null>(null);
+  const [pasteToast, setPasteToast] = useState<PasteRerouteToast | null>(null);
+  const pasteToastTimerRef = useRef<number | null>(null);
+  const pasteToastHoveredRef = useRef(false);
+  const [selectedVariantIds, setSelectedVariantIds] = useState<string[]>([]);
+  const selectedVariantIdsRef = useRef<string[]>(selectedVariantIds);
+  selectedVariantIdsRef.current = selectedVariantIds;
+  const activeCameraTabRef = useRef<CameraTab>(activeCameraTab);
+  activeCameraTabRef.current = activeCameraTab;
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommandIds());
   const [exporting, setExporting] = useState(false);
 
-  // Optional Google Drive session state (in-memory only)
-  const [driveConnected, setDriveConnected] = useState(() => isDriveConnected());
+  // Optional Google Drive session state (feature-flagged off internally)
+  const [driveConnected, setDriveConnected] = useState(() =>
+    GOOGLE_DRIVE_EXPORT_ENABLED ? isDriveConnected() : false
+  );
   const [driveToast, setDriveToast] = useState<DriveToastState | null>(null);
   const driveToastTimerRef = useRef<number | null>(null);
   const lastDriveActionRef = useRef<DriveActionKind | null>(null);
@@ -383,6 +465,7 @@ export function InfiniteCanvasStudio({
   const [driveClientIdDraft, setDriveClientIdDraft] = useState('');
 
   useEffect(() => {
+    if (!GOOGLE_DRIVE_EXPORT_ENABLED) return;
     return subscribeDriveState(() => {
       setDriveConnected(isDriveConnected());
     });
@@ -391,6 +474,7 @@ export function InfiniteCanvasStudio({
   useEffect(() => {
     return () => {
       if (driveToastTimerRef.current) window.clearTimeout(driveToastTimerRef.current);
+      if (pasteToastTimerRef.current) window.clearTimeout(pasteToastTimerRef.current);
     };
   }, []);
 
@@ -479,19 +563,27 @@ export function InfiniteCanvasStudio({
   }, []);
 
   const sectionBoundsMap = useMemo(() => {
-    return Object.fromEntries(
+    const base = Object.fromEntries(
       CANVAS_SECTIONS.map((sec) => [
         sec.id,
         getBoundsForFrames(sec.frameIds, framePositions, measuredHeights),
       ])
-    ) as Record<CanvasSectionId, ReturnType<typeof getBoundsForFrames>>;
-  }, [framePositions, measuredHeights]);
+    ) as Record<CanvasSectionId, Rect>;
+    base.compare = computeCompareSectionBounds(
+      CANVAS_SECTIONS.map((s) => base[s.id]),
+      compareState
+    );
+    return base;
+  }, [compareState, framePositions, measuredHeights]);
 
   const fitAll = useCallback(
     (animate = true) => {
       const vp = viewportRef.current;
       if (!vp) return;
-      const allRects = CANVAS_SECTIONS.map((s) => sectionBoundsMap[s.id]);
+      const allRects = [
+        ...CANVAS_SECTIONS.map((s) => sectionBoundsMap[s.id]),
+        sectionBoundsMap.compare,
+      ];
       const target = unionRects(allRects);
       const next = computeFitCamera(target, vp.clientWidth, vp.clientHeight, 76, 86, 40, 1.0);
       setActiveCameraTab('all');
@@ -508,7 +600,9 @@ export function InfiniteCanvasStudio({
       const bounds = sectionBoundsMap[sectionId];
       const next = computeFitCamera(bounds, vp.clientWidth, vp.clientHeight, 76, 86, 40, 1.0);
       setActiveCameraTab(sectionId);
-      onModeUrlSync(sectionId === 'posts' ? 'post-formats' : 'profile');
+      if (sectionId !== 'compare') {
+        onModeUrlSync(sectionId === 'posts' ? 'post-formats' : 'profile');
+      }
       if (animate) animateCameraTo(next);
       else setCamera(next);
     },
@@ -663,50 +757,77 @@ export function InfiniteCanvasStudio({
     return () => vp.removeEventListener('wheel', onWheel);
   }, []);
 
-  // Keyboard shortcuts
+  const commandsRef = useRef<StudioCommand[]>([]);
+  const paletteOpenRef = useRef(commandPaletteOpen);
+  paletteOpenRef.current = commandPaletteOpen;
+
+  const executePaletteCommand = useCallback((cmd: StudioCommand) => {
+    setRecentCommandIds(recordRecentCommandId(cmd.id));
+    cmd.run();
+  }, []);
+
+  // Unified global keyboard shortcut listener driven by `studioCommands`
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const typing = isTypingTarget(e.target);
+      // Never intercept IME composition events
+      if (e.isComposing || e.keyCode === 229) return;
 
-      if (e.key === 'Escape') {
-        if (driveConfigOpen) {
-          setDriveConfigOpen(false);
-          return;
+      const typing = isTypingTarget(e.target);
+      const hasMod = e.metaKey || e.ctrlKey;
+
+      // Command Palette (Cmd/Ctrl + K): call preventDefault BEFORE repeat check
+      if (hasMod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!e.repeat) {
+          setCommandPaletteOpen((open) => !open);
         }
-        setOpenPopover(null);
-        setExportMenuOpen(false);
-        setSingleExportMenuOpen(false);
-        setMultiExportMenuOpen(false);
-        setZoomMenuOpen(false);
-        setShortcutsOpen(false);
-        if (!typing) setSelectedFrameIds([]);
         return;
       }
 
-      if (typing) return;
-
-      // Cross-platform global Studio Undo / Redo / Select All (skipped inside text inputs)
-      const mod = isMac ? e.metaKey : e.ctrlKey || e.metaKey;
-      const lowerKey = e.key.toLowerCase();
-      if (mod && !e.altKey) {
-        if (lowerKey === 'a' && !e.shiftKey) {
+      // Layered Escape priority: Palette -> Drive modal -> Popovers/menus -> Inline input blur -> Clear selection
+      if (e.key === 'Escape') {
+        if (paletteOpenRef.current) {
           e.preventDefault();
-          setSelectedFrameIds(CANVAS_FRAMES.map((f) => f.id));
+          setCommandPaletteOpen(false);
           return;
         }
-        if (lowerKey === 'z' && !e.shiftKey) {
-          e.preventDefault();
-          onUndo();
+        if (GOOGLE_DRIVE_EXPORT_ENABLED && driveConfigOpen) {
+          setDriveConfigOpen(false);
           return;
         }
-        if ((lowerKey === 'z' && e.shiftKey) || (!isMac && lowerKey === 'y')) {
-          e.preventDefault();
-          onRedo();
+        if (
+          openPopover ||
+          exportMenuOpen ||
+          singleExportMenuOpen ||
+          multiExportMenuOpen ||
+          zoomMenuOpen ||
+          shortcutsOpen
+        ) {
+          setOpenPopover(null);
+          setExportMenuOpen(false);
+          setSingleExportMenuOpen(false);
+          setMultiExportMenuOpen(false);
+          setZoomMenuOpen(false);
+          setShortcutsOpen(false);
           return;
         }
+        if (typing && e.target instanceof HTMLElement) {
+          e.target.blur();
+          return;
+        }
+        setSelectedFrameIds([]);
+        setSelectedVariantIds([]);
+        return;
       }
 
-      if (e.code === 'Space' && !e.repeat) {
+      // Do not execute canvas shortcuts while palette is open
+      if (paletteOpenRef.current) return;
+
+      // Inside inputs/textareas/selects/contentEditable, keep native text shortcuts only
+      if (typing) return;
+
+      // Temporary Space-to-pan (preserve button/link activation)
+      if (e.code === 'Space') {
         if (
           e.target instanceof HTMLElement &&
           e.target.closest('button, a, [role="button"], [role="switch"]')
@@ -714,54 +835,24 @@ export function InfiniteCanvasStudio({
           return;
         }
         e.preventDefault();
-        setSpaceDown(true);
+        if (!e.repeat) setSpaceDown(true);
         return;
       }
-      if (e.key === 'v' || e.key === 'V') {
-        setTool('select');
-        return;
-      }
-      if (e.key === 'h' || e.key === 'H') {
-        setTool('hand');
-        return;
-      }
-      if (e.key === 's' || e.key === 'S') {
-        onToggleSafeZones();
-        return;
-      }
-      if (e.shiftKey && e.key === '!') {
-        e.preventDefault();
-        fitAll(true);
-        return;
-      }
-      if (e.shiftKey && (e.key === '@' || e.key === '2')) {
-        e.preventDefault();
-        fitSelection(true);
-        return;
-      }
-      if (e.shiftKey && e.key === '1') {
-        e.preventDefault();
-        fitAll(true);
-        return;
-      }
-      if (e.key === '0' && !e.metaKey && !e.ctrlKey) {
-        e.preventDefault();
-        resetZoom100();
-        return;
-      }
-      if (e.key === '+' || e.key === '=') {
-        e.preventDefault();
-        stepZoom(1.2);
-        return;
-      }
-      if (e.key === '-' || e.key === '_') {
-        e.preventDefault();
-        stepZoom(1 / 1.2);
-        return;
-      }
-      if (e.key === '?') {
-        e.preventDefault();
-        setShortcutsOpen((s) => !s);
+
+      // Match against the single centralized Studio command registry
+      for (const cmd of commandsRef.current) {
+        if (cmd.id === 'paste-smart') continue;
+        if (!cmd.bindings || cmd.bindings.length === 0) continue;
+        if (cmd.disabled) continue;
+        if (cmd.bindings.some((b) => matchesBinding(e, b, isMac))) {
+          if (cmd.preventDefault !== false) {
+            e.preventDefault();
+          }
+          if (!e.repeat || cmd.id === 'zoom-in' || cmd.id === 'zoom-out') {
+            cmd.run();
+          }
+          return;
+        }
       }
     };
 
@@ -796,7 +887,17 @@ export function InfiniteCanvasStudio({
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onBlur);
     };
-  }, [driveConfigOpen, fitAll, fitSelection, isMac, onFrameDragEnd, onRedo, onToggleSafeZones, onUndo, resetZoom100, stepZoom]);
+  }, [
+    driveConfigOpen,
+    exportMenuOpen,
+    isMac,
+    multiExportMenuOpen,
+    onFrameDragEnd,
+    openPopover,
+    shortcutsOpen,
+    singleExportMenuOpen,
+    zoomMenuOpen,
+  ]);
 
   // Flush any pending debounced text edits immediately when leaving an input/editor
   useEffect(() => {
@@ -854,21 +955,229 @@ export function InfiniteCanvasStudio({
     setSmartImport(null);
   };
 
-  // Global Cmd/Ctrl + V Smart Paste
+  const schedulePasteToastDismiss = useCallback((delayMs = 4500) => {
+    if (pasteToastTimerRef.current) {
+      window.clearTimeout(pasteToastTimerRef.current);
+      pasteToastTimerRef.current = null;
+    }
+    if (pasteToastHoveredRef.current) return;
+    pasteToastTimerRef.current = window.setTimeout(() => {
+      if (!pasteToastHoveredRef.current) {
+        setPasteToast(null);
+      }
+    }, delayMs);
+  }, []);
+
+  const showPasteToast = useCallback(
+    (toast: PasteRerouteToast) => {
+      setPasteToast(toast);
+      schedulePasteToastDismiss(4500);
+    },
+    [schedulePasteToastDismiss]
+  );
+
+  const routeExtractedClipboardImages = useCallback(
+    (images: ExtractedClipboardImage[], warning?: string) => {
+      if (images.length === 0) {
+        if (warning) onNotify(warning);
+        return;
+      }
+
+      const selVariants = selectedVariantIdsRef.current;
+      const inCompareContext =
+        activeCameraTabRef.current === 'compare' ||
+        openPopover === 'compare' ||
+        selVariants.length > 0;
+
+      // 1. Compare Board context
+      if (inCompareContext) {
+        if (images.length === 1 && selVariants.length > 0) {
+          onApplyImagesToVariant(selVariants[0], images);
+          showPasteToast({
+            images,
+            assigned: 'compare',
+            message: 'Updated variant media',
+          });
+        } else {
+          onCreateVariantsFromImages(images);
+          showPasteToast({
+            images,
+            assigned: 'compare',
+            message:
+              images.length > 1
+                ? `Added ${images.length} variants to Compare`
+                : 'Added variant to Compare',
+          });
+        }
+        return;
+      }
+
+      // 2. Main Studio sections — multi-image routes to 2026 Carousel
+      if (images.length > 1) {
+        onPasteCarouselImages(images);
+        showPasteToast({
+          images,
+          assigned: 'carousel',
+          message: `Added ${images.length} slides to Carousel`,
+          isMultiCarousel: true,
+        });
+        return;
+      }
+
+      // 3. Single image — check selected frame first, then natural aspect ratio
+      const img = images[0];
+      const selFrames = selectedFrameIdsRef.current;
+      let target: 'avatar' | 'banner' | 'post' = 'post';
+      if (selFrames.includes('home-feed') || selFrames.includes('carousel-desktop') || selFrames.includes('carousel-mobile')) {
+        target = 'post';
+      } else {
+        target = classifyAspectRoute(img.width, img.height);
+      }
+
+      if (target === 'avatar') {
+        onPasteAvatar(img);
+        showPasteToast({ images, assigned: 'avatar', message: 'Pasted to Avatar' });
+      } else if (target === 'banner') {
+        onPasteBanner(img);
+        showPasteToast({ images, assigned: 'banner', message: 'Pasted to Banner' });
+      } else {
+        onPastePostImage(img);
+        showPasteToast({ images, assigned: 'post', message: 'Pasted to Post' });
+      }
+
+      if (warning) onNotify(warning);
+    },
+    [
+      onApplyImagesToVariant,
+      onCreateVariantsFromImages,
+      onNotify,
+      onPasteAvatar,
+      onPasteBanner,
+      onPasteCarouselImages,
+      onPastePostImage,
+      openPopover,
+      showPasteToast,
+    ]
+  );
+
+  const reroutePasteToast = useCallback(
+    (target: 'avatar' | 'banner' | 'post' | 'carousel' | 'compare') => {
+      if (!pasteToast) return;
+      const imgs = pasteToast.images;
+      const primary = imgs[0];
+      if (!primary) return;
+
+      // Revert the auto-routed step so Cmd/Ctrl+Z keeps re-routing as 1 undo step
+      onUndo();
+
+      if (target === 'avatar') {
+        onPasteAvatar(primary);
+        showPasteToast({ images: imgs, assigned: 'avatar', message: 'Moved to Avatar' });
+      } else if (target === 'banner') {
+        onPasteBanner(primary);
+        showPasteToast({ images: imgs, assigned: 'banner', message: 'Moved to Banner' });
+      } else if (target === 'post') {
+        onPastePostImage(primary);
+        showPasteToast({ images: imgs, assigned: 'post', message: 'Moved to Post' });
+      } else if (target === 'carousel') {
+        onPasteCarouselImages(imgs);
+        showPasteToast({
+          images: imgs,
+          assigned: 'carousel',
+          message:
+            imgs.length > 1
+              ? `Added ${imgs.length} slides to Carousel`
+              : 'Added slide to Carousel',
+          isMultiCarousel: imgs.length > 1,
+        });
+      } else {
+        onCreateVariantsFromImages(imgs);
+        setPasteToast(null);
+      }
+    },
+    [
+      onCreateVariantsFromImages,
+      onPasteAvatar,
+      onPasteBanner,
+      onPasteCarouselImages,
+      onPastePostImage,
+      onUndo,
+      pasteToast,
+      showPasteToast,
+    ]
+  );
+
+  const handlePasteIntoSlot = useCallback(
+    async (slot: 'avatar' | 'banner' | 'post') => {
+      const res = await readImagesFromSystemClipboard();
+      if (res.images.length === 0) {
+        onNotify(res.warning || 'Press Ctrl+V / Cmd+V to paste');
+        return;
+      }
+      const img = res.images[0];
+      if (slot === 'avatar') {
+        onPasteAvatar(img);
+        showPasteToast({ images: [img], assigned: 'avatar', message: 'Pasted to Avatar' });
+      } else if (slot === 'banner') {
+        onPasteBanner(img);
+        showPasteToast({ images: [img], assigned: 'banner', message: 'Pasted to Banner' });
+      } else {
+        onPastePostImage(img);
+        showPasteToast({ images: [img], assigned: 'post', message: 'Pasted to Post' });
+      }
+    },
+    [onNotify, onPasteAvatar, onPasteBanner, onPastePostImage, showPasteToast]
+  );
+
+  const handleBatchPasteToCompare = useCallback(async () => {
+    const res = await readImagesFromSystemClipboard();
+    if (res.images.length === 0) {
+      onNotify(res.warning || 'Press Ctrl+V / Cmd+V to paste');
+      return;
+    }
+    const selVariants = selectedVariantIdsRef.current;
+    if (res.images.length === 1 && selVariants.length > 0) {
+      onApplyImagesToVariant(selVariants[0], res.images);
+    } else {
+      onCreateVariantsFromImages(res.images);
+    }
+    fitSection('compare', true);
+  }, [fitSection, onApplyImagesToVariant, onCreateVariantsFromImages, onNotify]);
+
+  const handleSmartPaste = useCallback(async () => {
+    const res = await readImagesFromSystemClipboard();
+    if (res.images.length === 0) {
+      onNotify(res.warning || `Press ${isMac ? '⌘V' : 'Ctrl+V'} to paste`);
+      return;
+    }
+    routeExtractedClipboardImages(res.images, res.warning);
+  }, [isMac, onNotify, routeExtractedClipboardImages]);
+
+  // Global Cmd/Ctrl + V Universal Clipboard Image Paste
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      const items = Array.from(e.clipboardData?.items ?? []);
-      const imgItem = items.find((item) => item.type.startsWith('image/'));
-      if (!imgItem) return;
-      const file = imgItem.getAsFile();
-      if (!file) return;
+      const typing = isTypingTarget(e.target);
+      // Protect native text paste inside inputs/textareas unless clipboard explicitly has image data
+      if (typing && !clipboardEventHasImage(e)) {
+        return;
+      }
+      const hasBinary = clipboardEventHasImage(e);
+      if (!typing && !hasBinary) {
+        // Still allow HTML/SVG/external image fallback when not typing
+        const html = e.clipboardData?.getData('text/html') || '';
+        const plain = e.clipboardData?.getData('text/plain') || '';
+        const looksLikeImageMarkup =
+          /<img\b/i.test(html) || /<svg[\s>]/i.test(plain);
+        if (!looksLikeImageMarkup) return;
+      }
       e.preventDefault();
-      smartImportImage(file);
+      void extractImagesFromClipboardEvent(e).then((res) => {
+        routeExtractedClipboardImages(res.images, res.warning);
+      });
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [smartImportImage]);
+  }, [routeExtractedClipboardImages]);
 
   // Global drag-and-drop on canvas
   useEffect(() => {
@@ -1080,7 +1389,10 @@ export function InfiniteCanvasStudio({
       }
       // Select tool (V) + left drag on empty canvas = Figma marquee box selection
       const baseSelected = e.shiftKey ? [...selectedFrameIdsRef.current] : [];
-      if (!e.shiftKey) setSelectedFrameIds([]);
+      if (!e.shiftKey) {
+        setSelectedFrameIds([]);
+        setSelectedVariantIds([]);
+      }
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -1463,7 +1775,83 @@ export function InfiniteCanvasStudio({
     }
   };
 
+  const collectCompareExportItems = (variants: CompareVariant[]): FrameExportItem[] => {
+    const items: FrameExportItem[] = [];
+    for (const v of variants) {
+      const el = compareExportSurfaceRefs.current[v.id];
+      if (!el) continue;
+      items.push({
+        id: v.id,
+        element: el,
+        filename: `xstage-compare-${v.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
+        x: 0,
+        y: 0,
+        width: el.offsetWidth || 600,
+        height: el.offsetHeight || 400,
+      });
+    }
+    return items;
+  };
+
+  const handleExportSingleVariant = async (variant: CompareVariant) => {
+    const el = compareExportSurfaceRefs.current[variant.id];
+    if (!el) {
+      onNotify('Variant not ready to export');
+      return;
+    }
+    setExporting(true);
+    try {
+      const slug = variant.label.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'variant';
+      await exportSingleFramePng(
+        el,
+        `xstage-compare-${slug}-${exportScale}x.png`,
+        exportScale,
+        exportTransparent
+      );
+      onNotify(`Exported ${variant.label} (${exportScale}x PNG)`);
+    } catch {
+      onNotify('Export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportVariantsRow = async (variants: CompareVariant[], label: string) => {
+    const items = collectCompareExportItems(variants);
+    if (items.length === 0) {
+      onNotify('No variants visible to export');
+      return;
+    }
+    setExporting(true);
+    try {
+      const { clamped } = await exportMultipleFramesCombinedPng(
+        items,
+        'row',
+        `xstage-compare-${label}-${exportScale}x.png`,
+        exportScale,
+        exportTransparent
+      );
+      onNotify(
+        clamped
+          ? `Exported ${items.length} variants (clamped to 12000px)`
+          : `Exported ${items.length} variants (${exportScale}x PNG)`
+      );
+    } catch {
+      onNotify('Row export failed');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleSaveVariantsToDrive = (variants: CompareVariant[], label: string) => {
+    void executeDriveAction({ type: 'compare-variants', variants, label });
+  };
+
   const handleExportSectionBoard = async () => {
+    if (activeCameraTab === 'compare') {
+      await handleExportVariantsRow(getVisibleCompareVariants(compareState), 'board');
+      return;
+    }
     const sectionId: CanvasSectionId =
       activeCameraTab === 'all'
         ? selectedFrameIds[0]
@@ -1554,6 +1942,7 @@ export function InfiniteCanvasStudio({
   };
 
   const executeDriveAction = async (action: DriveActionKind) => {
+    if (!GOOGLE_DRIVE_EXPORT_ENABLED) return;
     lastDriveActionRef.current = action;
     setExportMenuOpen(false);
     setSingleExportMenuOpen(false);
@@ -1602,9 +1991,28 @@ export function InfiniteCanvasStudio({
           message: `Rendering ${items.length} frames...`,
         });
         files = await captureSeparateFrameBlobs(items, exportScale, exportTransparent);
+      } else if (action.type === 'compare-variants') {
+        const items = collectCompareExportItems(action.variants);
+        if (items.length === 0) throw new DriveError('api', 'No variants to upload');
+        const res = await captureMultipleFramesCombinedBlob(
+          items,
+          'row',
+          exportScale,
+          exportTransparent
+        );
+        clamped = res.clamped;
+        files = [
+          {
+            blob: res.blob,
+            filename: buildExportSlug(
+              `xstage-compare-${action.label}-${items.length}`,
+              exportScale
+            ),
+          },
+        ];
       } else if (action.type === 'section-board') {
         const sectionId: CanvasSectionId =
-          activeCameraTab === 'all'
+          activeCameraTab === 'all' || activeCameraTab === 'compare'
             ? selectedFrameIds[0]
               ? CANVAS_FRAME_MAP[selectedFrameIds[0]].sectionId
               : 'identity'
@@ -1729,6 +2137,732 @@ export function InfiniteCanvasStudio({
     setSelectedFrameIds([target]);
     fitFrame(target, true);
   };
+
+  // Single Source of Truth: Unified Studio Command & Shortcut Registry
+  const cycleVerifiedBadge = useCallback(() => {
+    const order = ['none', 'blue', 'gold', 'grey'] as const;
+    const next = order[(order.indexOf(identity.verified) + 1) % order.length];
+    onIdentityChange({ verified: next });
+    onNotify(`Badge: ${next.charAt(0).toUpperCase() + next.slice(1)}`);
+  }, [identity.verified, onIdentityChange, onNotify]);
+
+  const studioCommands = useMemo<StudioCommand[]>(() => {
+    const selCount = selectedFrameIds.length;
+    const singleId = selCount === 1 ? selectedFrameIds[0] : null;
+    const visibleCompare = getVisibleCompareVariants(compareState);
+    const shortlistCompare = compareState.variants.filter(
+      (v) => v.status === 'shortlist' || v.status === 'winner'
+    );
+    const winnerCompare = compareState.variants.filter((v) => v.status === 'winner');
+    const eliminatedCount = compareState.variants.filter((v) => v.status === 'eliminated').length;
+
+    return [
+      // TOOLS
+      {
+        id: 'tool-select',
+        label: 'Select Tool',
+        category: 'Tools',
+        aliases: ['pointer', 'cursor', 'arrow', 'move'],
+        bindings: [{ key: 'v' }],
+        showInPopover: true,
+        status: tool === 'select' ? 'Active' : undefined,
+        run: () => setTool('select'),
+      },
+      {
+        id: 'tool-hand',
+        label: 'Hand Tool',
+        category: 'Tools',
+        aliases: ['pan', 'grab', 'drag', 'move canvas'],
+        bindings: [{ key: 'h' }],
+        showInPopover: true,
+        status: tool === 'hand' ? 'Active' : undefined,
+        run: () => setTool('hand'),
+      },
+      {
+        id: 'tool-space-pan',
+        label: 'Hold to Pan',
+        category: 'Tools',
+        aliases: ['pan', 'spacebar'],
+        displayKeys: ['Space', 'Drag'],
+        showInPopover: true,
+        run: () => setTool('hand'),
+      },
+      {
+        id: 'paste-smart',
+        label: 'Smart Paste Image',
+        category: 'Tools',
+        aliases: ['clipboard', 'paste', 'upload', 'screenshot'],
+        bindings: [{ key: 'v', mod: true }],
+        displayKeys: isMac ? ['⌘', 'V'] : ['Ctrl', 'V'],
+        preventDefault: false,
+        showInPopover: true,
+        run: () => void handleSmartPaste(),
+      },
+      {
+        id: 'toggle-palette',
+        label: 'Command Palette',
+        category: 'Tools',
+        aliases: ['search', 'commands', 'menu', 'find'],
+        bindings: [{ key: 'k', mod: true }],
+        allowWhileTyping: true,
+        showInPopover: true,
+        run: () => setCommandPaletteOpen((o) => !o),
+      },
+
+      // NAVIGATION
+      {
+        id: 'fit-all',
+        label: 'Fit All Sections',
+        category: 'Navigation',
+        aliases: ['overview', 'zoom all', 'canvas', 'home'],
+        bindings: [{ key: '1', shift: true, code: 'Digit1' }],
+        showInPopover: true,
+        status: activeCameraTab === 'all' ? 'Active' : undefined,
+        run: () => fitAll(true),
+      },
+      {
+        id: 'fit-selection',
+        label: 'Zoom to Selection',
+        category: 'Navigation',
+        aliases: ['focus', 'frame'],
+        bindings: [{ key: '2', shift: true, code: 'Digit2' }],
+        showInPopover: true,
+        run: () => fitSelection(true),
+      },
+      {
+        id: 'jump-identity',
+        label: 'Go to Identity',
+        category: 'Navigation',
+        aliases: ['profile', 'section 1', 'avatar', 'banner'],
+        bindings: [{ key: '1' }],
+        showInPopover: true,
+        status: activeCameraTab === 'identity' ? 'Active' : undefined,
+        run: () => fitSection('identity', true),
+      },
+      {
+        id: 'jump-feed',
+        label: 'Go to Feed',
+        category: 'Navigation',
+        aliases: ['conversations', 'timeline', 'reply', 'dm', 'section 2'],
+        bindings: [{ key: '2' }],
+        showInPopover: true,
+        status: activeCameraTab === 'feed' ? 'Active' : undefined,
+        run: () => fitSection('feed', true),
+      },
+      {
+        id: 'jump-posts',
+        label: 'Go to 2026 Posts',
+        category: 'Navigation',
+        aliases: ['carousel', 'article', 'link', 'quote', 'section 3'],
+        bindings: [{ key: '3' }],
+        showInPopover: true,
+        status: activeCameraTab === 'posts' ? 'Active' : undefined,
+        run: () => fitSection('posts', true),
+      },
+      {
+        id: 'jump-compare',
+        label: 'Go to Compare Board',
+        category: 'Navigation',
+        aliases: ['variants', 'ab', 'matrix', 'section 4'],
+        bindings: [{ key: '4' }],
+        showInPopover: true,
+        status: activeCameraTab === 'compare' ? 'Active' : undefined,
+        run: () => fitSection('compare', true),
+      },
+      {
+        id: 'zoom-100',
+        label: 'Zoom to 100%',
+        category: 'Navigation',
+        aliases: ['actual size', 'reset zoom'],
+        bindings: [{ key: '0' }],
+        showInPopover: true,
+        run: () => resetZoom100(),
+      },
+      {
+        id: 'zoom-50',
+        label: 'Zoom to 50%',
+        category: 'Navigation',
+        aliases: ['half zoom'],
+        bindings: [{ key: '0', shift: true, code: 'Digit0' }],
+        run: () => animateCameraTo({ ...cameraRef.current, zoom: 0.5 }),
+      },
+      {
+        id: 'zoom-in',
+        label: 'Zoom In',
+        category: 'Navigation',
+        aliases: ['plus', 'magnify'],
+        bindings: [
+          { key: '+', code: 'Equal' },
+          { key: '=', code: 'Equal' },
+        ],
+        showInPopover: true,
+        run: () => stepZoom(1.2),
+      },
+      {
+        id: 'zoom-out',
+        label: 'Zoom Out',
+        category: 'Navigation',
+        aliases: ['minus', 'shrink'],
+        bindings: [
+          { key: '-', code: 'Minus' },
+          { key: '_', code: 'Minus' },
+        ],
+        showInPopover: true,
+        run: () => stepZoom(1 / 1.2),
+      },
+      {
+        id: 'tidy-layout',
+        label: 'Tidy Layout',
+        category: 'Navigation',
+        aliases: ['align', 'reset positions', 'grid', 'organize'],
+        bindings: [{ key: 'l', shift: true }],
+        showInPopover: true,
+        run: () => {
+          setTidyAnimating(true);
+          onTidyLayout();
+          window.setTimeout(() => setTidyAnimating(false), 420);
+        },
+      },
+      {
+        id: 'go-home',
+        label: 'Back to Landing',
+        category: 'Navigation',
+        aliases: ['home', 'exit studio', 'landing page'],
+        run: () => onGoHome(),
+      },
+      ...CANVAS_FRAMES.map((frame) => ({
+        id: `frame-${frame.id}`,
+        label: `Focus: ${frame.title}`,
+        category: 'Navigation' as const,
+        aliases: ['jump', 'frame', frame.sectionId, frame.id],
+        run: () => {
+          setSelectedVariantIds([]);
+          setSelectedFrameIds([frame.id]);
+          fitFrame(frame.id, true);
+        },
+      })),
+
+      // VIEW
+      {
+        id: 'theme-light',
+        label: 'Theme: Light',
+        category: 'View',
+        aliases: ['white', 'day', 'light mode'],
+        bindings: [{ key: '1', alt: true, code: 'Digit1' }],
+        showInPopover: true,
+        status: theme === 'light' ? 'Active' : undefined,
+        run: () => onThemeChange('light'),
+      },
+      {
+        id: 'theme-dim',
+        label: 'Theme: Dim',
+        category: 'View',
+        aliases: ['blue', 'slate', 'dim mode'],
+        bindings: [{ key: '2', alt: true, code: 'Digit2' }],
+        showInPopover: true,
+        status: theme === 'dim' ? 'Active' : undefined,
+        run: () => onThemeChange('dim'),
+      },
+      {
+        id: 'theme-dark',
+        label: 'Theme: Lights Out',
+        category: 'View',
+        aliases: ['dark', 'black', 'oled', 'dark mode'],
+        bindings: [{ key: '3', alt: true, code: 'Digit3' }],
+        showInPopover: true,
+        status: theme === 'dark' ? 'Active' : undefined,
+        run: () => onThemeChange('dark'),
+      },
+      {
+        id: 'toggle-safe-zones',
+        label: 'Toggle Safe Zones',
+        category: 'View',
+        aliases: ['crop', 'guides', 'overlay', 'margins'],
+        bindings: [{ key: 's' }],
+        showInPopover: true,
+        status: showSafeZones ? 'On' : 'Off',
+        run: () => onToggleSafeZones(),
+      },
+      {
+        id: 'toggle-ab',
+        label: 'Toggle A/B Baseline',
+        category: 'View',
+        aliases: ['compare default', 'baseline', 'before after'],
+        bindings: [{ key: 'a' }],
+        showInPopover: true,
+        status: compareMode === 'B' ? 'B' : 'A',
+        run: () => onCompareModeChange(compareMode === 'A' ? 'B' : 'A'),
+      },
+      {
+        id: 'cycle-badge',
+        label: 'Cycle Verified Badge',
+        category: 'View',
+        aliases: ['checkmark', 'squircle', 'blue', 'gold', 'grey', 'verification'],
+        bindings: [{ key: 'b' }],
+        showInPopover: true,
+        status: identity.verified.charAt(0).toUpperCase() + identity.verified.slice(1),
+        run: () => cycleVerifiedBadge(),
+      },
+      ...(['none', 'blue', 'gold', 'grey'] as const).map((badge) => ({
+        id: `badge-${badge}`,
+        label: `Badge: ${badge.charAt(0).toUpperCase() + badge.slice(1)}`,
+        category: 'View' as const,
+        aliases:
+          badge === 'gold'
+            ? ['squircle', 'organization', 'business', 'verified']
+            : ['verified', 'checkmark', 'badge'],
+        status: identity.verified === badge ? 'Active' : undefined,
+        run: () => onIdentityChange({ verified: badge }),
+      })),
+      {
+        id: 'toggle-liquid-glass',
+        label: 'Toggle Liquid Glass Bar',
+        category: 'View',
+        aliases: ['glass', 'ios', 'mobile bar', 'overlay'],
+        bindings: [{ key: 'g', shift: true }],
+        status: postState.liquidGlassEnabled ? 'On' : 'Off',
+        run: () => onPostChange({ liquidGlassEnabled: !postState.liquidGlassEnabled }),
+      },
+      {
+        id: 'toggle-carousel-mode',
+        label: 'Toggle Carousel Mode',
+        category: 'View',
+        aliases: ['legacy grid', '2026 carousel', 'swipe'],
+        status: postState.carouselMode === 'carousel-2026' ? '2026' : 'Grid',
+        run: () =>
+          onPostChange({
+            carouselMode:
+              postState.carouselMode === 'carousel-2026' ? 'legacy-grid' : 'carousel-2026',
+          }),
+      },
+      {
+        id: 'toggle-article-reader',
+        label: 'Toggle Article Reader',
+        category: 'View',
+        aliases: ['article', 'reader view', 'card'],
+        status: postState.articleReaderView ? 'Reader' : 'Card',
+        run: () => onPostChange({ articleReaderView: !postState.articleReaderView }),
+      },
+      {
+        id: 'toggle-link-card',
+        label: 'Toggle Link Card',
+        category: 'View',
+        aliases: ['link', 'preview card', 'url'],
+        status: postState.linkCard.enabled ? 'On' : 'Off',
+        run: () => onLinkCardChange({ enabled: !postState.linkCard.enabled }),
+      },
+      {
+        id: 'toggle-quote-post',
+        label: 'Toggle Quote Post',
+        category: 'View',
+        aliases: ['quote', 'qt', 'repost'],
+        status: postState.quotePost.enabled ? 'On' : 'Off',
+        run: () => onQuotePostChange({ enabled: !postState.quotePost.enabled }),
+      },
+      {
+        id: 'toggle-shortcuts',
+        label: 'Keyboard Shortcuts',
+        category: 'View',
+        aliases: ['help', 'hotkeys', 'keys'],
+        bindings: [{ key: '?' }],
+        showInPopover: true,
+        run: () => {
+          setShortcutsOpen((s) => !s);
+          setZoomMenuOpen(false);
+        },
+      },
+
+      // PANELS
+      {
+        id: 'panel-media',
+        label: 'Media Panel',
+        category: 'Panels',
+        aliases: ['avatar', 'banner', 'upload', 'crop', 'zoom', 'slides'],
+        bindings: [{ key: 'm' }],
+        showInPopover: true,
+        status: openPopover === 'media' ? 'Open' : undefined,
+        run: () => setOpenPopover((p) => (p === 'media' ? null : 'media')),
+      },
+      {
+        id: 'panel-profile',
+        label: 'Profile Panel',
+        category: 'Panels',
+        aliases: ['name', 'handle', 'bio', 'location', 'website', 'followers'],
+        bindings: [{ key: 'p' }],
+        showInPopover: true,
+        status: openPopover === 'profile' ? 'Open' : undefined,
+        run: () => setOpenPopover((p) => (p === 'profile' ? null : 'profile')),
+      },
+      {
+        id: 'panel-posts',
+        label: 'Posts Panel',
+        category: 'Panels',
+        aliases: ['2026 posts', 'carousel', 'article', 'copy', 'metrics'],
+        bindings: [{ key: 'f' }],
+        showInPopover: true,
+        status: openPopover === 'posts' ? 'Open' : undefined,
+        run: () => setOpenPopover((p) => (p === 'posts' ? null : 'posts')),
+      },
+      {
+        id: 'panel-compare',
+        label: 'Compare Panel',
+        category: 'Panels',
+        aliases: ['variants', 'bulk copy', 'matrix', 'batch paste'],
+        bindings: [{ key: 'c' }],
+        showInPopover: true,
+        status: openPopover === 'compare' ? 'Open' : undefined,
+        run: () => setOpenPopover((p) => (p === 'compare' ? null : 'compare')),
+      },
+
+      // COMPARE
+      {
+        id: 'compare-add',
+        label: 'Add Compare Variant',
+        category: 'Compare',
+        aliases: ['new variant', 'duplicate', 'create'],
+        bindings: [{ key: 'n', shift: true }],
+        showInPopover: true,
+        run: () => {
+          onAddCompareVariant();
+          fitSection('compare', true);
+        },
+      },
+      {
+        id: 'compare-theme-matrix',
+        label: 'Spawn Theme Matrix',
+        category: 'Compare',
+        aliases: ['light dim dark', 'compare themes'],
+        run: () => {
+          onSpawnThemeMatrix();
+          fitSection('compare', true);
+        },
+      },
+      {
+        id: 'compare-format-matrix',
+        label: 'Spawn Format Matrix',
+        category: 'Compare',
+        aliases: ['7 formats', 'compare posts', 'carousel article'],
+        run: () => {
+          onSpawnFormatMatrix();
+          fitSection('compare', true);
+        },
+      },
+      {
+        id: 'compare-hide-out',
+        label: 'Toggle Hide Eliminated',
+        category: 'Compare',
+        aliases: ['filter', 'eliminated', 'hide out'],
+        status: compareState.hideEliminated ? 'On' : 'Off',
+        run: () => onUpdateCompareConfig({ hideEliminated: !compareState.hideEliminated }),
+      },
+      {
+        id: 'compare-clear-out',
+        label: 'Clear Eliminated Variants',
+        category: 'Compare',
+        aliases: ['delete', 'cleanup', 'remove'],
+        disabled: eliminatedCount === 0,
+        run: () => onClearEliminatedVariants(),
+      },
+      {
+        id: 'compare-reset',
+        label: 'Reset Compare Board',
+        category: 'Compare',
+        aliases: ['clear variants', 'restore'],
+        run: () => onResetCompareBoard(),
+      },
+      ...(
+        [
+          { value: 'feed-post', label: 'Feed' },
+          { value: 'desktop-profile', label: 'Desktop' },
+          { value: 'mobile-profile', label: 'Mobile' },
+          { value: 'hover-card', label: 'Hover' },
+          { value: 'pfp-matrix', label: 'PFP Matrix' },
+          { value: 'banner-strip', label: 'Banner Strip' },
+        ] as const
+      ).map((mode) => ({
+        id: `compare-surface-${mode.value}`,
+        label: `Compare Surface: ${mode.label}`,
+        category: 'Compare' as const,
+        aliases: ['surface', 'mode', mode.value],
+        status: compareState.surfaceMode === mode.value ? 'Active' : undefined,
+        run: () => {
+          onUpdateCompareConfig({ surfaceMode: mode.value });
+          fitSection('compare', true);
+        },
+      })),
+
+      // HISTORY
+      {
+        id: 'undo',
+        label: 'Undo',
+        category: 'History',
+        aliases: ['revert', 'back'],
+        bindings: [{ key: 'z', mod: true }],
+        showInPopover: true,
+        disabled: !canUndo,
+        run: () => {
+          onUndo();
+        },
+      },
+      {
+        id: 'redo',
+        label: 'Redo',
+        category: 'History',
+        aliases: ['forward'],
+        bindings: [
+          { key: 'z', mod: true, shift: true },
+          ...(isMac ? [] : [{ key: 'y', mod: true }]),
+        ],
+        showInPopover: true,
+        disabled: !canRedo,
+        run: () => {
+          onRedo();
+        },
+      },
+      {
+        id: 'reset-avatar',
+        label: 'Reset Avatar',
+        category: 'History',
+        aliases: ['revert pfp', 'default avatar'],
+        run: () => onRevertPfp(),
+      },
+      {
+        id: 'reset-banner',
+        label: 'Reset Banner',
+        category: 'History',
+        aliases: ['revert header', 'default banner'],
+        run: () => onRevertBanner(),
+      },
+      {
+        id: 'reset-identity',
+        label: 'Reset Profile Copy',
+        category: 'History',
+        aliases: ['default bio', 'name', 'handle'],
+        run: () => onResetIdentity(),
+      },
+      {
+        id: 'reset-content',
+        label: 'Reset Sample Copy',
+        category: 'History',
+        aliases: ['default tweet', 'reply', 'dm'],
+        run: () => onResetContent(),
+      },
+      {
+        id: 'reset-all',
+        label: 'Reset All Defaults',
+        category: 'History',
+        aliases: ['factory reset', 'clear all'],
+        run: () => {
+          onFlushPendingHistory();
+          onResetAll();
+        },
+      },
+
+      // SELECTION
+      {
+        id: 'select-all',
+        label: 'Select All Frames',
+        category: 'Selection',
+        aliases: ['all artboards', 'multi select'],
+        bindings: [{ key: 'a', mod: true }],
+        showInPopover: true,
+        run: () => setSelectedFrameIds(CANVAS_FRAMES.map((f) => f.id)),
+      },
+      {
+        id: 'deselect',
+        label: 'Clear Selection',
+        category: 'Selection',
+        aliases: ['unselect', 'escape'],
+        displayKeys: ['Esc'],
+        showInPopover: true,
+        disabled: selCount === 0 && selectedVariantIds.length === 0,
+        run: () => {
+          setSelectedFrameIds([]);
+          setSelectedVariantIds([]);
+        },
+      },
+
+      // EXPORT (Local Zero-Chrome High-DPI only)
+      {
+        id: 'export-menu',
+        label: 'Toggle Export Menu',
+        category: 'Export',
+        aliases: ['download', 'png', 'save'],
+        bindings: [{ key: 'e', shift: true }],
+        showInPopover: true,
+        run: () => setExportMenuOpen((o) => !o),
+      },
+      {
+        id: 'export-primary',
+        label:
+          selCount > 1
+            ? `Export ${selCount} Selected PNG`
+            : singleId
+            ? `Export ${CANVAS_FRAME_MAP[singleId].title}`
+            : 'Export Section Board PNG',
+        category: 'Export',
+        aliases: ['download png', 'save image', 'render'],
+        bindings: [{ key: 'e', mod: true }],
+        showInPopover: true,
+        run: () => {
+          if (selCount > 1) void handleExportSelectedCombined('canvas');
+          else if (singleId) void handleExportFrame(singleId);
+          else void handleExportSectionBoard();
+        },
+      },
+      {
+        id: 'copy-png',
+        label: 'Copy Selection as PNG',
+        category: 'Export',
+        aliases: ['clipboard', 'copy image', 'copy png'],
+        bindings: [{ key: 'c', mod: true, shift: true }],
+        showInPopover: true,
+        disabled: selCount === 0,
+        run: () => {
+          if (selCount > 1) void handleCopySelectedCombined();
+          else if (singleId) void handleCopyFrame(singleId);
+        },
+      },
+      {
+        id: 'export-row',
+        label: 'Export Clean Row PNG',
+        category: 'Export',
+        aliases: ['combined row', 'strip', 'side by side'],
+        disabled: selCount < 2,
+        run: () => void handleExportSelectedCombined('row'),
+      },
+      {
+        id: 'export-separate',
+        label: 'Export Separate PNGs',
+        category: 'Export',
+        aliases: ['batch', 'multiple files'],
+        disabled: selCount < 2,
+        run: () => void handleExportSelectedSeparate(),
+      },
+      {
+        id: 'export-section',
+        label: 'Export Full Section Board',
+        category: 'Export',
+        aliases: ['board png', 'section'],
+        run: () => void handleExportSectionBoard(),
+      },
+      {
+        id: 'export-cropped-assets',
+        label: 'Export 400×400 & 1500×500',
+        category: 'Export',
+        aliases: ['avatar', 'banner', 'x ready', 'crop'],
+        run: () => void handleDownloadCroppedAssets(),
+      },
+      {
+        id: 'export-compare-visible',
+        label: 'Export Compare Visible Row',
+        category: 'Export',
+        aliases: ['compare png', 'variants'],
+        disabled: visibleCompare.length === 0,
+        run: () => void handleExportVariantsRow(visibleCompare, 'visible'),
+      },
+      {
+        id: 'export-compare-shortlist',
+        label: 'Export Compare Shortlist Row',
+        category: 'Export',
+        aliases: ['shortlist png'],
+        disabled: shortlistCompare.length === 0,
+        run: () => void handleExportVariantsRow(shortlistCompare, 'shortlist'),
+      },
+      {
+        id: 'export-compare-winners',
+        label: 'Export Compare Winners Row',
+        category: 'Export',
+        aliases: ['winners png'],
+        disabled: winnerCompare.length === 0,
+        run: () => void handleExportVariantsRow(winnerCompare, 'winners'),
+      },
+      ...([2, 3, 4] as const).map((sc) => ({
+        id: `export-scale-${sc}x`,
+        label: `Export Scale: ${sc}x`,
+        category: 'Export' as const,
+        aliases: ['dpi', 'resolution', `${sc}x`],
+        status: exportScale === sc ? 'Active' : undefined,
+        run: () => setExportScale(sc),
+      })),
+      {
+        id: 'export-transparent',
+        label: 'Transparent Background',
+        category: 'Export',
+        aliases: ['alpha', 'no background', 'transparent'],
+        status: exportTransparent ? 'On' : 'Off',
+        run: () => setExportTransparent((t) => !t),
+      },
+    ];
+  }, [
+    activeCameraTab,
+    animateCameraTo,
+    canRedo,
+    canUndo,
+    compareMode,
+    compareState,
+    cycleVerifiedBadge,
+    exportScale,
+    exportTransparent,
+    fitAll,
+    fitFrame,
+    fitSection,
+    fitSelection,
+    identity.verified,
+    isMac,
+    onAddCompareVariant,
+    onClearEliminatedVariants,
+    onCompareModeChange,
+    onFlushPendingHistory,
+    onGoHome,
+    onIdentityChange,
+    onLinkCardChange,
+    onPostChange,
+    onQuotePostChange,
+    onRedo,
+    onResetAll,
+    onResetCompareBoard,
+    onResetContent,
+    onResetIdentity,
+    onRevertBanner,
+    onRevertPfp,
+    onSpawnFormatMatrix,
+    onSpawnThemeMatrix,
+    onThemeChange,
+    onTidyLayout,
+    onToggleSafeZones,
+    onUndo,
+    onUpdateCompareConfig,
+    openPopover,
+    postState.articleReaderView,
+    postState.carouselMode,
+    postState.linkCard.enabled,
+    postState.liquidGlassEnabled,
+    postState.quotePost.enabled,
+    resetZoom100,
+    selectedFrameIds,
+    selectedVariantIds.length,
+    showSafeZones,
+    stepZoom,
+    theme,
+    tool,
+  ]);
+
+  commandsRef.current = studioCommands;
+
+  const commandMap = useMemo(
+    () => Object.fromEntries(studioCommands.map((c) => [c.id, c])) as Record<string, StudioCommand>,
+    [studioCommands]
+  );
+
+  const popoverShortcutGroups = useMemo(
+    () =>
+      CATEGORY_ORDER.map((category) => ({
+        category,
+        items: studioCommands.filter((c) => c.category === category && c.showInPopover),
+      })).filter((g) => g.items.length > 0),
+    [studioCommands]
+  );
 
   // Render exact authentic X mockup content inside each frame
   const renderFrameContent = (frameId: CanvasFrameId, activeTheme: XTheme): ReactNode => {
@@ -1956,6 +3090,42 @@ export function InfiniteCanvasStudio({
           );
         })}
 
+        {/* SECTION 4: MULTI-VARIANT COMPARE BOARD */}
+        <CompareBoardSection
+          bounds={sectionBoundsMap.compare}
+          compareState={compareState}
+          globalTheme={theme}
+          showSafeZones={showSafeZones}
+          media={media}
+          identity={identity}
+          content={content}
+          postState={postState}
+          selectedVariantIds={selectedVariantIds}
+          exportSurfaceRefs={compareExportSurfaceRefs}
+          onSelectVariant={(variantId, additive) => {
+            setSelectedFrameIds([]);
+            setSelectedVariantIds((prev) => {
+              if (!additive) return [variantId];
+              return prev.includes(variantId)
+                ? prev.filter((id) => id !== variantId)
+                : [...prev, variantId];
+            });
+          }}
+          onUpdateConfig={onUpdateCompareConfig}
+          onAddVariant={onAddCompareVariant}
+          onUpdateVariant={onUpdateCompareVariant}
+          onDuplicateVariant={onDuplicateCompareVariant}
+          onDeleteVariant={(id) => {
+            setSelectedVariantIds((prev) => prev.filter((x) => x !== id));
+            onDeleteCompareVariant(id);
+          }}
+          onUploadVariantMedia={onUploadVariantMedia}
+          onPasteToCompare={() => void handleBatchPasteToCompare()}
+          onExportSingleVariant={(v) => void handleExportSingleVariant(v)}
+          onExportVariantsRow={(list, lbl) => void handleExportVariantsRow(list, lbl)}
+          onSaveVariantsToDrive={handleSaveVariantsToDrive}
+        />
+
         {/* 12 DRAGGABLE ARTBOARD FRAMES (strict outer shell vs pure .export-surface separation) */}
         {CANVAS_FRAMES.map((frame) => {
           const pos = framePositions[frame.id];
@@ -2115,7 +3285,7 @@ export function InfiniteCanvasStudio({
 
           <button
             type="button"
-            title="Zoom to focus (Shift+2)"
+            title={getCommandTooltip('Zoom to focus', commandMap['fit-selection'], isMac)}
             aria-label="Zoom to focus"
             onClick={() => fitFrame(singleSelectedId, true)}
             className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
@@ -2168,31 +3338,35 @@ export function InfiniteCanvasStudio({
                   <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
                   <span>Download PNG ({exportScale}x)</span>
                 </button>
-                <div className="my-1 h-px bg-[#1C1C21]" />
-                <button
-                  type="button"
-                  disabled={exporting}
-                  title="Uploads directly from your browser to your Drive"
-                  onClick={() => void executeDriveAction({ type: 'single', frameId: singleSelectedId })}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
-                  <span>Save to Google Drive</span>
-                </button>
-                {driveConnected && (
-                  <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
-                    <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                      Drive connected
-                    </span>
+                {GOOGLE_DRIVE_EXPORT_ENABLED && (
+                  <>
+                    <div className="my-1 h-px bg-[#1C1C21]" />
                     <button
                       type="button"
-                      onClick={handleDisconnectDrive}
-                      className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                      disabled={exporting}
+                      title="Uploads directly from your browser to your Drive"
+                      onClick={() => void executeDriveAction({ type: 'single', frameId: singleSelectedId })}
+                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
                     >
-                      Disconnect
+                      <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>Save to Google Drive</span>
                     </button>
-                  </div>
+                    {driveConnected && (
+                      <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                        <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Drive connected
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleDisconnectDrive}
+                          className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -2252,7 +3426,7 @@ export function InfiniteCanvasStudio({
 
           <button
             type="button"
-            title="Zoom to selection (Shift+2)"
+            title={getCommandTooltip('Zoom to selection', commandMap['fit-selection'], isMac)}
             aria-label="Zoom to selection"
             onClick={() => fitSelection(true)}
             className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
@@ -2312,60 +3486,64 @@ export function InfiniteCanvasStudio({
                   <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
                   <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
                 </button>
-                <div className="my-1 h-px bg-[#1C1C21]" />
-                <div className="px-2.5 pb-0.5 pt-1">
-                  <span className="xs-mono-tech text-[10px] uppercase tracking-wider text-[#71717A]">
-                    Google Drive
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  title="Uploads directly from your browser to your Drive"
-                  onClick={() =>
-                    void executeDriveAction({ type: 'multi-combined', layout: 'canvas' })
-                  }
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Save to Google Drive</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  title="Uploads directly from your browser to your Drive"
-                  onClick={() =>
-                    void executeDriveAction({ type: 'multi-combined', layout: 'row' })
-                  }
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span className="truncate">Clean Row to Drive</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  title="Uploads directly from your browser to your Drive"
-                  onClick={() => void executeDriveAction({ type: 'multi-separate' })}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span className="truncate">Separate PNGs to Drive</span>
-                </button>
-                {driveConnected && (
-                  <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
-                    <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                      Drive connected
-                    </span>
+                {GOOGLE_DRIVE_EXPORT_ENABLED && (
+                  <>
+                    <div className="my-1 h-px bg-[#1C1C21]" />
+                    <div className="px-2.5 pb-0.5 pt-1">
+                      <span className="xs-mono-tech text-[10px] text-[#71717A]">
+                        Google Drive
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      onClick={handleDisconnectDrive}
-                      className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                      disabled={exporting}
+                      title="Uploads directly from your browser to your Drive"
+                      onClick={() =>
+                        void executeDriveAction({ type: 'multi-combined', layout: 'canvas' })
+                      }
+                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
                     >
-                      Disconnect
+                      <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Save to Google Drive</span>
                     </button>
-                  </div>
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      title="Uploads directly from your browser to your Drive"
+                      onClick={() =>
+                        void executeDriveAction({ type: 'multi-combined', layout: 'row' })
+                      }
+                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                    >
+                      <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                      <span className="truncate">Clean Row to Drive</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      title="Uploads directly from your browser to your Drive"
+                      onClick={() => void executeDriveAction({ type: 'multi-separate' })}
+                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                    >
+                      <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                      <span className="truncate">Separate PNGs to Drive</span>
+                    </button>
+                    {driveConnected && (
+                      <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                        <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Drive connected
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleDisconnectDrive}
+                          className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
@@ -2403,10 +3581,11 @@ export function InfiniteCanvasStudio({
         <div className="hidden items-center gap-0.5 md:flex">
           {(
             [
-              { id: 'all', label: 'All' },
-              { id: 'identity', label: 'Identity' },
-              { id: 'feed', label: 'Feed' },
-              { id: 'posts', label: '2026 Posts' },
+              { id: 'all', label: 'All', cmdId: 'fit-all' },
+              { id: 'identity', label: 'Identity', cmdId: 'jump-identity' },
+              { id: 'feed', label: 'Feed', cmdId: 'jump-feed' },
+              { id: 'posts', label: '2026 Posts', cmdId: 'jump-posts' },
+              { id: 'compare', label: 'Compare', cmdId: 'jump-compare' },
             ] as const
           ).map((tab) => {
             const active = activeCameraTab === tab.id;
@@ -2414,6 +3593,7 @@ export function InfiniteCanvasStudio({
               <button
                 key={tab.id}
                 type="button"
+                title={getCommandTooltip(tab.label, commandMap[tab.cmdId], isMac)}
                 onClick={() => {
                   if (tab.id === 'all') fitAll(true);
                   else fitSection(tab.id, true);
@@ -2467,8 +3647,29 @@ export function InfiniteCanvasStudio({
 
         <button
           type="button"
+          data-export-ignore="true"
+          onClick={() => setCommandPaletteOpen(true)}
+          title={getCommandTooltip('Command Palette', commandMap['toggle-palette'], isMac)}
+          aria-label="Open Command Palette"
+          className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#24242A] bg-[#16161B] px-2 text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+        >
+          <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <span className="hidden items-center gap-0.5 sm:inline-flex">
+            {formatBindingParts({ key: 'k', mod: true }, isMac).map((part) => (
+              <kbd
+                key={part}
+                className="font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
+              >
+                {part}
+              </kbd>
+            ))}
+          </span>
+        </button>
+
+        <button
+          type="button"
           onClick={onToggleSafeZones}
-          title="Toggle safe zones (S)"
+          title={getCommandTooltip('Toggle safe zones', commandMap['toggle-safe-zones'], isMac)}
           className={`xs-ui-caption inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[8px] border px-2 font-medium transition-colors ${
             showSafeZones
               ? 'border-[#3F3F46] bg-[#222227] text-[#FAFAFA]'
@@ -2483,6 +3684,7 @@ export function InfiniteCanvasStudio({
           <button
             type="button"
             disabled={exporting}
+            title={getCommandTooltip('Export', commandMap['export-menu'], isMac)}
             onClick={() => setExportMenuOpen((o) => !o)}
             className="xs-ui-caption inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[8px] bg-[#FAFAFA] px-2.5 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
           >
@@ -2596,78 +3798,82 @@ export function InfiniteCanvasStudio({
                 <span>Download 400×400 &amp; 1500×500</span>
               </button>
 
-              <div className="my-1 h-px bg-[#1C1C21]" />
-              <div className="px-2.5 pb-0.5 pt-1">
-                <span className="xs-mono-tech text-[10px] uppercase tracking-wider text-[#71717A]">
-                  Google Drive
-                </span>
-              </div>
+              {GOOGLE_DRIVE_EXPORT_ENABLED && (
+                <>
+                  <div className="my-1 h-px bg-[#1C1C21]" />
+                  <div className="px-2.5 pb-0.5 pt-1">
+                    <span className="xs-mono-tech text-[10px] text-[#71717A]">
+                      Google Drive
+                    </span>
+                  </div>
 
-              <button
-                type="button"
-                disabled={exporting}
-                title="Uploads directly from your browser to your Drive"
-                onClick={() => {
-                  if (selectedFrameIds.length > 1) {
-                    void executeDriveAction({ type: 'multi-combined', layout: 'canvas' });
-                  } else if (singleSelectedId) {
-                    void executeDriveAction({ type: 'single', frameId: singleSelectedId });
-                  } else {
-                    void executeDriveAction({ type: 'section-board' });
-                  }
-                }}
-                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-              >
-                <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">
-                  {selectedFrameIds.length > 1
-                    ? `Save ${selectedFrameIds.length} Selected to Drive`
-                    : singleSelectedMeta
-                    ? 'Save to Google Drive'
-                    : 'Save Board to Drive'}
-                </span>
-              </button>
-
-              {selectedFrameIds.length > 1 && (
-                <button
-                  type="button"
-                  disabled={exporting}
-                  title="Uploads directly from your browser to your Drive"
-                  onClick={() => void executeDriveAction({ type: 'multi-separate' })}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span className="truncate">
-                    Save {selectedFrameIds.length} Separate to Drive
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                disabled={exporting}
-                title="Uploads directly from your browser to your Drive"
-                onClick={() => void executeDriveAction({ type: 'cropped-assets' })}
-                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-              >
-                <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                <span className="truncate">Save 400×400 &amp; 1500×500 to Drive</span>
-              </button>
-
-              {driveConnected && (
-                <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
-                  <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    Drive connected
-                  </span>
                   <button
                     type="button"
-                    onClick={handleDisconnectDrive}
-                    className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                    disabled={exporting}
+                    title="Uploads directly from your browser to your Drive"
+                    onClick={() => {
+                      if (selectedFrameIds.length > 1) {
+                        void executeDriveAction({ type: 'multi-combined', layout: 'canvas' });
+                      } else if (singleSelectedId) {
+                        void executeDriveAction({ type: 'single', frameId: singleSelectedId });
+                      } else {
+                        void executeDriveAction({ type: 'section-board' });
+                      }
+                    }}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
                   >
-                    Disconnect
+                    <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {selectedFrameIds.length > 1
+                        ? `Save ${selectedFrameIds.length} Selected to Drive`
+                        : singleSelectedMeta
+                        ? 'Save to Google Drive'
+                        : 'Save Board to Drive'}
+                    </span>
                   </button>
-                </div>
+
+                  {selectedFrameIds.length > 1 && (
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      title="Uploads directly from your browser to your Drive"
+                      onClick={() => void executeDriveAction({ type: 'multi-separate' })}
+                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                    >
+                      <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                      <span className="truncate">
+                        Save {selectedFrameIds.length} Separate to Drive
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    title="Uploads directly from your browser to your Drive"
+                    onClick={() => void executeDriveAction({ type: 'cropped-assets' })}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                  >
+                    <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                    <span className="truncate">Save 400×400 &amp; 1500×500 to Drive</span>
+                  </button>
+
+                  {driveConnected && (
+                    <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                      <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        Drive connected
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleDisconnectDrive}
+                        className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -2684,6 +3890,7 @@ export function InfiniteCanvasStudio({
           <CanvasDockPopovers
             openPopover={openPopover}
             compareMode={compareMode}
+            compareState={compareState}
             media={media}
             identity={identity}
             content={content}
@@ -2702,6 +3909,7 @@ export function InfiniteCanvasStudio({
             onUploadPfp={onUploadPfp}
             onUploadBanner={onUploadBanner}
             onUploadPostImage={onUploadPostImage}
+            onPasteIntoSlot={(slot) => void handlePasteIntoSlot(slot)}
             onSelectSampleAvatar={onSelectSampleAvatar}
             onRevertPfp={onRevertPfp}
             onRevertBanner={onRevertBanner}
@@ -2718,6 +3926,14 @@ export function InfiniteCanvasStudio({
             onFocusPostFormat={focusPostFormat}
             onMediaSliderStart={onMediaSliderStart}
             onMediaSliderEnd={onMediaSliderEnd}
+            onUpdateCompareConfig={onUpdateCompareConfig}
+            onBatchPasteToCompare={() => void handleBatchPasteToCompare()}
+            onAddCompareFiles={onAddCompareFiles}
+            onSplitBulkCopyToVariants={onSplitBulkCopyToVariants}
+            onSpawnThemeMatrix={onSpawnThemeMatrix}
+            onSpawnFormatMatrix={onSpawnFormatMatrix}
+            onClearEliminatedVariants={onClearEliminatedVariants}
+            onResetCompareBoard={onResetCompareBoard}
           />
         )}
 
@@ -2725,11 +3941,11 @@ export function InfiniteCanvasStudio({
           className="pointer-events-auto flex h-11 max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-2xl border border-[#222227] bg-[#111114]/90 px-1.5 shadow-2xl backdrop-blur-md sm:gap-1 sm:px-2"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          {/* Tool toggle: Select (V) | Hand (H) */}
+          {/* Tool toggle: Select | Hand */}
           <button
             type="button"
             onClick={() => setTool('select')}
-            title="Select (V)"
+            title={getCommandTooltip('Select', commandMap['tool-select'], isMac)}
             aria-label="Select tool"
             className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
               tool === 'select' && !spaceDown
@@ -2742,7 +3958,7 @@ export function InfiniteCanvasStudio({
           <button
             type="button"
             onClick={() => setTool('hand')}
-            title="Hand tool (H)"
+            title={getCommandTooltip('Hand tool', commandMap['tool-hand'], isMac)}
             aria-label="Hand tool"
             className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
               tool === 'hand' || spaceDown
@@ -2755,12 +3971,12 @@ export function InfiniteCanvasStudio({
 
           <span className="mx-1 h-5 w-px bg-[#222227]" aria-hidden="true" />
 
-          {/* 3 Popover Triggers */}
+          {/* 4 Popover Triggers */}
           {(
             [
-              { id: 'media', label: 'Media' },
-              { id: 'profile', label: 'Profile' },
-              { id: 'posts', label: 'Posts' },
+              { id: 'media', label: 'Media', cmdId: 'panel-media' },
+              { id: 'profile', label: 'Profile', cmdId: 'panel-profile' },
+              { id: 'posts', label: 'Posts', cmdId: 'panel-posts' },
             ] as const
           ).map((item) => {
             const active = openPopover === item.id;
@@ -2768,6 +3984,7 @@ export function InfiniteCanvasStudio({
               <button
                 key={item.id}
                 type="button"
+                title={getCommandTooltip(item.label, commandMap[item.cmdId], isMac)}
                 onClick={() => setOpenPopover((p) => (p === item.id ? null : item.id))}
                 className={`xs-ui-label inline-flex h-8 items-center whitespace-nowrap rounded-[10px] px-3 transition-colors ${
                   active
@@ -2780,11 +3997,35 @@ export function InfiniteCanvasStudio({
             );
           })}
 
+          <button
+            type="button"
+            title={getCommandTooltip('Compare', commandMap['panel-compare'], isMac)}
+            onClick={() => setOpenPopover((p) => (p === 'compare' ? null : 'compare'))}
+            className={`xs-ui-label inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 transition-colors ${
+              openPopover === 'compare'
+                ? 'bg-[#FAFAFA] text-[#09090B]'
+                : 'text-[#E4E4E7] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+            }`}
+          >
+            <span>Compare</span>
+            <span
+              className={`font-mono text-[11px] tabular-nums ${
+                openPopover === 'compare' ? 'text-[#09090B]/70' : 'text-[#71717A]'
+              }`}
+            >
+              · {compareState.variants.length}
+            </span>
+          </button>
+
           {compareMode === 'B' && (
             <button
               type="button"
               onClick={() => onCompareModeChange('A')}
-              title="Showing default baseline B — click to return to your media A"
+              title={getCommandTooltip(
+                'Showing baseline B — click for media A',
+                commandMap['toggle-compare-ab'],
+                isMac
+              )}
               className="xs-mono-tech ml-0.5 inline-flex h-6 items-center rounded-[6px] border border-amber-500/30 bg-amber-500/15 px-1.5 text-amber-300"
             >
               B
@@ -2798,11 +4039,11 @@ export function InfiniteCanvasStudio({
             type="button"
             disabled={!canUndo}
             onClick={() => runDockHistoryAction(onUndo)}
-            title={
-              canUndo
-                ? `Undo${undoLabel ? ` ${undoLabel}` : ''} · ${isMac ? '⌘Z' : 'Ctrl+Z'}`
-                : `Undo · ${isMac ? '⌘Z' : 'Ctrl+Z'}`
-            }
+            title={getCommandTooltip(
+              canUndo && undoLabel ? `Undo ${undoLabel}` : 'Undo',
+              commandMap['undo'],
+              isMac
+            )}
             aria-label={canUndo && undoLabel ? `Undo ${undoLabel}` : 'Undo'}
             className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
               canUndo
@@ -2816,11 +4057,11 @@ export function InfiniteCanvasStudio({
             type="button"
             disabled={!canRedo}
             onClick={() => runDockHistoryAction(onRedo)}
-            title={
-              canRedo
-                ? `Redo${redoLabel ? ` ${redoLabel}` : ''} · ${isMac ? '⌘⇧Z' : 'Ctrl+Shift+Z'}`
-                : `Redo · ${isMac ? '⌘⇧Z' : 'Ctrl+Shift+Z'}`
-            }
+            title={getCommandTooltip(
+              canRedo && redoLabel ? `Redo ${redoLabel}` : 'Redo',
+              commandMap['redo'],
+              isMac
+            )}
             aria-label={canRedo && redoLabel ? `Redo ${redoLabel}` : 'Redo'}
             className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
               canRedo
@@ -2837,7 +4078,7 @@ export function InfiniteCanvasStudio({
           <button
             type="button"
             onClick={handleTidyLayout}
-            title="Tidy layout"
+            title={getCommandTooltip('Tidy layout', commandMap['tidy-layout'], isMac)}
             aria-label="Tidy layout"
             className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[#A1A1AA] transition-colors hover:bg-[#1A1A20] hover:text-[#FAFAFA]"
           >
@@ -2849,7 +4090,7 @@ export function InfiniteCanvasStudio({
               onFlushPendingHistory();
               onResetAll();
             }}
-            title="Reset defaults"
+            title={getCommandTooltip('Reset defaults', commandMap['reset-all'], isMac)}
             aria-label="Reset defaults"
             className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[#A1A1AA] transition-colors hover:bg-[#1A1A20] hover:text-[#FAFAFA]"
           >
@@ -2868,7 +4109,7 @@ export function InfiniteCanvasStudio({
         <button
           type="button"
           onClick={() => stepZoom(1 / 1.2)}
-          title="Zoom out (−)"
+          title={getCommandTooltip('Zoom out', commandMap['zoom-out'], isMac)}
           aria-label="Zoom out"
           className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
         >
@@ -2889,7 +4130,7 @@ export function InfiniteCanvasStudio({
         <button
           type="button"
           onClick={() => stepZoom(1.2)}
-          title="Zoom in (+)"
+          title={getCommandTooltip('Zoom in', commandMap['zoom-in'], isMac)}
           aria-label="Zoom in"
           className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
         >
@@ -2904,7 +4145,7 @@ export function InfiniteCanvasStudio({
             setShortcutsOpen((o) => !o);
             setZoomMenuOpen(false);
           }}
-          title="Keyboard shortcuts (?)"
+          title={getCommandTooltip('Keyboard shortcuts', commandMap['toggle-shortcuts'], isMac)}
           aria-label="Keyboard shortcuts"
           className={`inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition-colors ${
             shortcutsOpen
@@ -2916,28 +4157,44 @@ export function InfiniteCanvasStudio({
         </button>
 
         {zoomMenuOpen && (
-          <div className="absolute bottom-[calc(100%+8px)] right-0 w-[210px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
+          <div className="absolute bottom-[calc(100%+8px)] right-0 w-[216px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
             {[
-              { label: 'Zoom to fit', key: 'Shift+1', action: () => fitAll(true) },
+              { label: 'Zoom to fit', cmdId: 'fit-all', action: () => fitAll(true) },
               {
                 label: 'Zoom to selection',
-                key: 'Shift+2',
+                cmdId: 'fit-selection',
                 action: () => fitSelection(true),
               },
-            ].map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => {
-                  item.action();
-                  setZoomMenuOpen(false);
-                }}
-                className="xs-ui-caption flex w-full items-center justify-between rounded-[7px] px-2.5 py-1.5 text-[#FAFAFA] hover:bg-[#1C1C21]"
-              >
-                <span>{item.label}</span>
-                <span className="xs-mono-tech text-[#71717A]">{item.key}</span>
-              </button>
-            ))}
+            ].map((item) => {
+              const parts = commandMap[item.cmdId]
+                ? getCommandDisplayParts(commandMap[item.cmdId], isMac)
+                : null;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => {
+                    item.action();
+                    setZoomMenuOpen(false);
+                  }}
+                  className="xs-ui-caption flex w-full items-center justify-between rounded-[7px] px-2.5 py-1.5 text-[#FAFAFA] hover:bg-[#1C1C21]"
+                >
+                  <span>{item.label}</span>
+                  {parts && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5">
+                      {parts.map((part, idx) => (
+                        <kbd
+                          key={`${item.cmdId}-${part}-${idx}`}
+                          className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-[#2A2A32] bg-[#18181D] px-1 font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
+                        >
+                          {part}
+                        </kbd>
+                      ))}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
             <div className="my-1 h-px bg-[#1C1C21]" />
             {[0.5, 1.0, 1.5].map((z) => (
               <button
@@ -2959,8 +4216,11 @@ export function InfiniteCanvasStudio({
         )}
 
         {shortcutsOpen && (
-          <div className="absolute bottom-[calc(100%+8px)] right-0 w-[264px] rounded-xl border border-[#222227] bg-[#111114]/95 p-3 shadow-2xl backdrop-blur-md">
-            <div className="mb-2 flex items-center justify-between">
+          <div
+            data-export-ignore="true"
+            className="absolute bottom-[calc(100%+8px)] right-0 w-[296px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#1E1E24] px-3 py-2.5">
               <span className="xs-ui-label text-[#FAFAFA]">Shortcuts</span>
               <button
                 type="button"
@@ -2970,11 +4230,32 @@ export function InfiniteCanvasStudio({
                 <X className="h-3.5 w-3.5" strokeWidth={1.5} />
               </button>
             </div>
-            <div className="space-y-1.5">
-              {SHORTCUTS.map((s) => (
-                <div key={s.keys} className="flex items-center justify-between gap-2">
-                  <span className="xs-ui-caption text-[#A1A1AA]">{s.label}</span>
-                  <span className="xs-mono-tech shrink-0 text-[#E4E4E7]">{s.keys}</span>
+            <div className="xs-scroll max-h-[min(420px,62vh)] space-y-3 overflow-y-auto p-3">
+              {popoverShortcutGroups.map((group) => (
+                <div key={group.category} className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-[#71717A]">{group.category}</div>
+                  <div className="space-y-1">
+                    {group.items.map((cmd) => {
+                      const parts = getCommandDisplayParts(cmd, isMac);
+                      return (
+                        <div key={cmd.id} className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[12px] text-[#D4D4D8]">{cmd.label}</span>
+                          {parts && (
+                            <span className="inline-flex shrink-0 items-center gap-0.5">
+                              {parts.map((part, idx) => (
+                                <kbd
+                                  key={`${cmd.id}-${part}-${idx}`}
+                                  className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-[#2A2A32] bg-[#18181D] px-1 font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
+                                >
+                                  {part}
+                                </kbd>
+                              ))}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               ))}
             </div>
@@ -2982,7 +4263,95 @@ export function InfiniteCanvasStudio({
         )}
       </div>
 
-      {/* SMART PASTE / DROP REASSIGN TOAST (Bottom-Left) */}
+      {/* CMD/CTRL + K COMMAND PALETTE */}
+      <CommandPalette
+        open={commandPaletteOpen}
+        commands={studioCommands}
+        recentIds={recentCommandIds}
+        isMac={isMac}
+        onClose={() => setCommandPaletteOpen(false)}
+        onExecute={executePaletteCommand}
+      />
+
+      {/* FLOATING UNIVERSAL PASTE RE-ROUTE TOAST (Bottom-Center above dock, pauses on hover) */}
+      {pasteToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-canvas-hud="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseEnter={() => {
+            pasteToastHoveredRef.current = true;
+            if (pasteToastTimerRef.current) {
+              window.clearTimeout(pasteToastTimerRef.current);
+              pasteToastTimerRef.current = null;
+            }
+          }}
+          onMouseLeave={() => {
+            pasteToastHoveredRef.current = false;
+            schedulePasteToastDismiss(4500);
+          }}
+          className="fixed bottom-[68px] left-1/2 z-[126] flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-[#27272E] bg-[#111114]/95 px-2.5 py-1.5 shadow-2xl backdrop-blur-md"
+        >
+          {pasteToast.images[0] && (
+            <img
+              src={pasteToast.images[0].url}
+              alt=""
+              className="h-6 w-6 shrink-0 rounded-[5px] border border-[#2A2A32] object-cover"
+            />
+          )}
+          <span className="whitespace-nowrap text-[12px] font-medium text-[#FAFAFA]">
+            {pasteToast.message}
+          </span>
+          <span className="hidden h-3.5 w-px bg-[#27272E] sm:inline-block" aria-hidden="true" />
+          <div className="flex items-center gap-1">
+            {pasteToast.isMultiCarousel ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onMoveCarouselSlidesToCompare(pasteToast.images);
+                  setPasteToast(null);
+                  fitSection('compare', true);
+                }}
+                className="rounded-[6px] border border-[#27272E] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-[#09090B] transition-opacity hover:opacity-90"
+              >
+                Move to Compare
+              </button>
+            ) : (
+              (
+                [
+                  { id: 'avatar', label: 'Avatar' },
+                  { id: 'banner', label: 'Banner' },
+                  { id: 'post', label: 'Post' },
+                  { id: 'carousel', label: 'Carousel' },
+                  { id: 'compare', label: '+ Compare' },
+                ] as const
+              )
+                .filter((opt) => opt.id !== pasteToast.assigned)
+                .map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => reroutePasteToast(opt.id)}
+                    className="whitespace-nowrap rounded-[6px] border border-[#27272E] bg-[#1A1A20] px-2 py-0.5 text-[11px] font-medium text-[#E4E4E7] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  >
+                    {opt.label}
+                  </button>
+                ))
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setPasteToast(null)}
+            className="rounded-[5px] p-0.5 text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          >
+            <X className="h-3 w-3" strokeWidth={1.75} />
+          </button>
+        </div>
+      )}
+
+      {/* SMART DROP REASSIGN TOAST (Bottom-Left) */}
       {smartImport && (
         <div
           data-canvas-hud="true"
@@ -3007,8 +4376,8 @@ export function InfiniteCanvasStudio({
         </div>
       )}
 
-      {/* GOOGLE DRIVE UPLOAD STATUS TOAST (Bottom-Left) */}
-      {driveToast && (
+      {/* GOOGLE DRIVE UPLOAD STATUS TOAST (feature-flagged off) */}
+      {GOOGLE_DRIVE_EXPORT_ENABLED && driveToast && (
         <div
           role="status"
           aria-live="polite"
@@ -3071,8 +4440,8 @@ export function InfiniteCanvasStudio({
         </div>
       )}
 
-      {/* MINIMAL UNCONFIGURED GOOGLE DRIVE CLIENT ID MODAL */}
-      {driveConfigOpen && (
+      {/* MINIMAL UNCONFIGURED GOOGLE DRIVE CLIENT ID MODAL (feature-flagged off) */}
+      {GOOGLE_DRIVE_EXPORT_ENABLED && driveConfigOpen && (
         <div
           data-canvas-hud="true"
           className="fixed inset-0 z-[130] flex items-center justify-center bg-[#09090B]/70 p-4 backdrop-blur-[2px]"

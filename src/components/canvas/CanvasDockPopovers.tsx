@@ -2,8 +2,11 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   Check,
+  Clipboard,
   GripVertical,
   ImagePlus,
+  Layers,
+  LayoutGrid,
   RefreshCw,
   RotateCcw,
   Trash2,
@@ -14,6 +17,8 @@ import type {
   ArticleData,
   AvatarSampleKey,
   CarouselMode,
+  CompareBoardState,
+  CompareSurfaceMode,
   LinkCardData,
   LiquidGlassMode,
   MediaAssetState,
@@ -31,11 +36,12 @@ import type { EdgeDiagnostics } from '../../utils/contrastChecker';
 import { SAMPLE_AVATARS } from '../../utils/sampleAssets';
 import { SegmentedControl, SliderRow } from '../ui/Controls';
 
-export type DockPopoverId = 'media' | 'profile' | 'posts';
+export type DockPopoverId = 'media' | 'profile' | 'posts' | 'compare';
 
 interface CanvasDockPopoversProps {
   openPopover: DockPopoverId;
   compareMode: 'A' | 'B';
+  compareState: CompareBoardState;
   media: MediaAssetState;
   identity: ProfileIdentity;
   content: SampleContent;
@@ -54,6 +60,7 @@ interface CanvasDockPopoversProps {
   onUploadPfp: (file: File) => void;
   onUploadBanner: (file: File) => void;
   onUploadPostImage: (file: File) => void;
+  onPasteIntoSlot: (slot: 'avatar' | 'banner' | 'post') => void;
   onSelectSampleAvatar: (key: AvatarSampleKey) => void;
   onRevertPfp: () => void;
   onRevertBanner: () => void;
@@ -70,6 +77,14 @@ interface CanvasDockPopoversProps {
   onFocusPostFormat: (format: PostFormatId) => void;
   onMediaSliderStart?: (label: string) => void;
   onMediaSliderEnd?: () => void;
+  onUpdateCompareConfig: (patch: Partial<CompareBoardState>) => void;
+  onBatchPasteToCompare: () => void;
+  onAddCompareFiles: (files: FileList | File[]) => void;
+  onSplitBulkCopyToVariants: (slot: 'postText' | 'bio' | 'displayName', rawText: string) => void;
+  onSpawnThemeMatrix: () => void;
+  onSpawnFormatMatrix: () => void;
+  onClearEliminatedVariants: () => void;
+  onResetCompareBoard: () => void;
 }
 
 function MiniSwitch({
@@ -108,6 +123,7 @@ function MiniSwitch({
 export function CanvasDockPopovers({
   openPopover,
   compareMode,
+  compareState,
   media,
   identity,
   content,
@@ -126,6 +142,7 @@ export function CanvasDockPopovers({
   onUploadPfp,
   onUploadBanner,
   onUploadPostImage,
+  onPasteIntoSlot,
   onSelectSampleAvatar,
   onRevertPfp,
   onRevertBanner,
@@ -142,6 +159,14 @@ export function CanvasDockPopovers({
   onFocusPostFormat,
   onMediaSliderStart,
   onMediaSliderEnd,
+  onUpdateCompareConfig,
+  onBatchPasteToCompare,
+  onAddCompareFiles,
+  onSplitBulkCopyToVariants,
+  onSpawnThemeMatrix,
+  onSpawnFormatMatrix,
+  onClearEliminatedVariants,
+  onResetCompareBoard,
 }: CanvasDockPopoversProps) {
   const pfpInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
@@ -151,9 +176,12 @@ export function CanvasDockPopovers({
   const articleRef = useRef<HTMLInputElement | null>(null);
   const linkRef = useRef<HTMLInputElement | null>(null);
   const quoteRef = useRef<HTMLInputElement | null>(null);
+  const compareFilesRef = useRef<HTMLInputElement | null>(null);
 
   const [dragSlideIdx, setDragSlideIdx] = useState<number | null>(null);
   const [overSlideIdx, setOverSlideIdx] = useState<number | null>(null);
+  const [bulkCopySlot, setBulkCopySlot] = useState<'postText' | 'bio' | 'displayName'>('postText');
+  const [bulkCopyText, setBulkCopyText] = useState('');
 
   const isGold = identity.verified === 'gold';
   const contrastPills = [
@@ -163,11 +191,13 @@ export function CanvasDockPopovers({
   ];
 
   const foldInfo = getPostFoldCutoff(postState.postText, postState.lengthMode === 'long');
+  const eliminatedCount = compareState.variants.filter((v) => v.status === 'eliminated').length;
 
   const titleMap: Record<DockPopoverId, string> = {
     media: 'Media',
     profile: 'Profile',
     posts: 'Posts',
+    compare: 'Compare',
   };
 
   return (
@@ -240,6 +270,15 @@ export function CanvasDockPopovers({
                     >
                       <Upload className="h-3 w-3 text-[#A1A1AA]" strokeWidth={1.5} />
                       <span>Replace</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onPasteIntoSlot('avatar')}
+                      title="Paste avatar from clipboard"
+                      aria-label="Paste avatar"
+                      className="xs-ui-caption inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[#242429] bg-[#16161A] text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                    >
+                      <Clipboard className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
                     <button
                       type="button"
@@ -345,14 +384,25 @@ export function CanvasDockPopovers({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="xs-ui-caption font-medium text-[#FAFAFA]">Banner</span>
-                <button
-                  type="button"
-                  onClick={onRevertBanner}
-                  className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
-                >
-                  <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
-                  <span>Reset</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onPasteIntoSlot('banner')}
+                    title="Paste banner from clipboard"
+                    className="xs-ui-caption inline-flex items-center gap-1 rounded-[6px] border border-[#242429] bg-[#16161A] px-2 py-0.5 text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  >
+                    <Clipboard className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span>Paste</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRevertBanner}
+                    className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                  >
+                    <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                    <span>Reset</span>
+                  </button>
+                </div>
               </div>
               <div
                 onClick={() => bannerInputRef.current?.click()}
@@ -445,14 +495,25 @@ export function CanvasDockPopovers({
                   </button>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => postInputRef.current?.click()}
-                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
-              >
-                <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
-                <span>{media.postImageUrl ? 'Replace feed image' : 'Attach feed image'}</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => postInputRef.current?.click()}
+                  className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                >
+                  <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>{media.postImageUrl ? 'Replace image' : 'Attach image'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPasteIntoSlot('post')}
+                  title="Paste image from clipboard"
+                  className="xs-ui-caption inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#242429] bg-[#16161A] px-2.5 font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                >
+                  <Clipboard className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>Paste</span>
+                </button>
+              </div>
               <input
                 ref={postInputRef}
                 type="file"
@@ -993,6 +1054,165 @@ export function CanvasDockPopovers({
                   <span>Reset copy</span>
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {openPopover === 'compare' && (
+          <div className="space-y-4">
+            {/* Surface mode */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Surface</span>
+                <span className="xs-mono-tech text-[#71717A]">
+                  {compareState.variants.length} items
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { value: 'feed-post', label: 'Feed' },
+                    { value: 'desktop-profile', label: 'Desktop' },
+                    { value: 'mobile-profile', label: 'Mobile' },
+                    { value: 'hover-card', label: 'Hover' },
+                    { value: 'pfp-matrix', label: 'PFP' },
+                    { value: 'banner-strip', label: 'Banner' },
+                  ] as { value: CompareSurfaceMode; label: string }[]
+                ).map((opt) => {
+                  const active = compareState.surfaceMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => onUpdateCompareConfig({ surfaceMode: opt.value })}
+                      className={`h-7 rounded-[7px] border text-[12px] font-medium transition-colors ${
+                        active
+                          ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
+                          : 'border-[#222227] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Batch media intake */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={onBatchPasteToCompare}
+                className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#16161A] font-medium text-[#FAFAFA] transition-colors hover:border-[#3F3F46]"
+              >
+                <Clipboard className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+                <span>Batch Paste</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => compareFilesRef.current?.click()}
+                className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+              >
+                <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Add Files</span>
+              </button>
+              <input
+                ref={compareFilesRef}
+                type="file"
+                multiple
+                accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/avif"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) onAddCompareFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
+            <div className="h-px bg-[#1C1C21]" />
+
+            {/* Matrix spawners */}
+            <div className="space-y-2">
+              <span className="xs-ui-caption font-medium text-[#FAFAFA]">Quick Matrix</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={onSpawnThemeMatrix}
+                  className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#141418] font-medium text-[#E4E4E7] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                >
+                  <Layers className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span>Theme Matrix</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onSpawnFormatMatrix}
+                  className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#141418] font-medium text-[#E4E4E7] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span>Format Matrix</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="h-px bg-[#1C1C21]" />
+
+            {/* Bulk copy split */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Bulk Copy Split</span>
+                <SegmentedControl<'postText' | 'bio' | 'displayName'>
+                  size="xs"
+                  ariaLabel="Bulk copy target slot"
+                  value={bulkCopySlot}
+                  onChange={setBulkCopySlot}
+                  options={[
+                    { value: 'postText', label: 'Post' },
+                    { value: 'bio', label: 'Bio' },
+                    { value: 'displayName', label: 'Name' },
+                  ]}
+                />
+              </div>
+              <textarea
+                rows={4}
+                value={bulkCopyText}
+                onChange={(e) => setBulkCopyText(e.target.value)}
+                placeholder={'One variant per line…\nHook option A\nHook option B'}
+                className="xs-input resize-y"
+              />
+              <button
+                type="button"
+                disabled={!bulkCopyText.trim()}
+                onClick={() => {
+                  onSplitBulkCopyToVariants(bulkCopySlot, bulkCopyText);
+                  setBulkCopyText('');
+                }}
+                className="xs-ui-caption flex h-8 w-full items-center justify-center rounded-[8px] bg-[#FAFAFA] font-medium text-[#09090B] transition-opacity hover:opacity-90 disabled:opacity-35"
+              >
+                Split Lines
+              </button>
+            </div>
+
+            <div className="h-px bg-[#1C1C21]" />
+
+            {/* Cleanup */}
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                disabled={eliminatedCount === 0}
+                onClick={onClearEliminatedVariants}
+                className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-rose-400 disabled:opacity-35"
+              >
+                <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                <span>Clear Out ({eliminatedCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={onResetCompareBoard}
+                className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+              >
+                <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                <span>Reset Compare</span>
+              </button>
             </div>
           </div>
         )}

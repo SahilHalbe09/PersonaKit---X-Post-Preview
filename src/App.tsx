@@ -8,6 +8,11 @@ import type {
   ArticleData,
   AvatarSampleKey,
   CarouselSlide,
+  CompareBoardState,
+  ComparePostFormat,
+  CompareVariant,
+  CompareVariantOverrides,
+  CompareVariantStatus,
   DeviceFilter,
   LinkCardData,
   MediaAssetState,
@@ -22,6 +27,7 @@ import type {
   XTheme,
 } from './types';
 import {
+  COMPARE_BOARD_STORAGE_KEY,
   DEFAULT_POST_METRICS,
   DEFAULT_POST_TEXT_LONG,
   DEFAULT_PROFILE_IDENTITY,
@@ -29,6 +35,10 @@ import {
   POST_FORMAT_STORAGE_KEY,
   STORAGE_KEY,
 } from './types';
+import {
+  createImageBlobFromFile,
+  type ExtractedClipboardImage,
+} from './utils/clipboardImages';
 import {
   DEFAULT_BANNER_URL,
   SAMPLE_ARTICLE_COVER_URL,
@@ -319,9 +329,85 @@ function loadInitialState() {
   }
 }
 
+function makeVariantId(prefix = 'var'): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function createDefaultCompareState(): CompareBoardState {
+  return {
+    surfaceMode: 'feed-post',
+    columns: 3,
+    statusFilter: 'all',
+    hideEliminated: false,
+    variants: [
+      {
+        id: 'var-base-sync',
+        label: 'Live Sync',
+        status: 'active',
+        formatType: 'single-media',
+        overrides: {},
+      },
+      {
+        id: 'var-base-light',
+        label: 'Light',
+        status: 'active',
+        formatType: 'single-media',
+        overrides: { themeOverride: 'light' },
+      },
+      {
+        id: 'var-base-dim',
+        label: 'Dim',
+        status: 'active',
+        formatType: 'single-media',
+        overrides: { themeOverride: 'dim' },
+      },
+    ],
+  };
+}
+
+function stripBlobUrlsFromVariant(variant: CompareVariant): CompareVariant {
+  const o = variant.overrides;
+  const cleanAvatar = o.avatarUrl && !o.avatarUrl.startsWith('blob:') ? o.avatarUrl : undefined;
+  const cleanBanner = o.bannerUrl && !o.bannerUrl.startsWith('blob:') ? o.bannerUrl : undefined;
+  const cleanPostMedia = o.postMediaUrls?.filter((u) => !u.startsWith('blob:'));
+  const overrides: CompareVariantOverrides = {
+    ...o,
+    ...(o.avatarUrl ? { avatarUrl: cleanAvatar } : {}),
+    ...(o.bannerUrl ? { bannerUrl: cleanBanner } : {}),
+    ...(o.postMediaUrls ? { postMediaUrls: cleanPostMedia && cleanPostMedia.length > 0 ? cleanPostMedia : undefined } : {}),
+  };
+  return { ...variant, overrides };
+}
+
+function loadInitialCompareState(): CompareBoardState {
+  const defaults = createDefaultCompareState();
+  try {
+    const raw = localStorage.getItem(COMPARE_BOARD_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<CompareBoardState>;
+    const variants =
+      Array.isArray(parsed.variants) && parsed.variants.length > 0
+        ? parsed.variants.map(stripBlobUrlsFromVariant)
+        : defaults.variants;
+    return {
+      surfaceMode: parsed.surfaceMode ?? defaults.surfaceMode,
+      columns:
+        typeof parsed.columns === 'number'
+          ? Math.max(2, Math.min(5, parsed.columns))
+          : defaults.columns,
+      statusFilter: parsed.statusFilter ?? defaults.statusFilter,
+      hideEliminated: Boolean(parsed.hideEliminated),
+      variants,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 function createInitialDocument(
   initialState: ReturnType<typeof loadInitialState>,
-  initialPost: TrackedPostState
+  initialPost: TrackedPostState,
+  initialCompare: CompareBoardState
 ): StudioDocument {
   const layout = loadCanvasLayout();
   return {
@@ -335,6 +421,7 @@ function createInitialDocument(
     },
     frameThemeOverrides: layout.frameThemeOverrides ?? {},
     compareMode: 'A',
+    compareState: initialCompare,
   };
 }
 
@@ -347,6 +434,7 @@ function createDefaultDocument(): StudioDocument {
     framePositions: getDefaultFramePositions(),
     frameThemeOverrides: {},
     compareMode: 'A',
+    compareState: createDefaultCompareState(),
   };
 }
 
@@ -424,9 +512,15 @@ export default function App() {
   const initialRouteRef = useRef(parseLocation());
   const initialRef = useRef(loadInitialState());
   const initialPostRef = useRef(loadInitialPostStudio());
+  const initialCompareRef = useRef(loadInitialCompareState());
   const defaultMedia = useMemo(() => createDefaultMedia(), []);
   const initialDoc = useMemo(
-    () => createInitialDocument(initialRef.current, initialPostRef.current),
+    () =>
+      createInitialDocument(
+        initialRef.current,
+        initialPostRef.current,
+        initialCompareRef.current
+      ),
     []
   );
 
@@ -441,8 +535,16 @@ export default function App() {
 
   // Unified Figma-grade Undo / Redo history (max depth 50, lifted above routing)
   const history = useStudioHistory(initialDoc);
-  const { media, identity, content, postState: trackedPostState, framePositions, frameThemeOverrides, compareMode } =
-    history.present;
+  const {
+    media,
+    identity,
+    content,
+    postState: trackedPostState,
+    framePositions,
+    frameThemeOverrides,
+    compareMode,
+    compareState,
+  } = history.present;
 
   const fullPostState: PostStudioState = useMemo(
     () => ({ ...trackedPostState, mobileScrollOffset }),
@@ -663,6 +765,19 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [framePositions, frameThemeOverrides]);
+
+  // Persist Compare Board metadata (strip transient blob: URLs which live in session memory)
+  useEffect(() => {
+    try {
+      const safe: CompareBoardState = {
+        ...compareState,
+        variants: compareState.variants.map(stripBlobUrlsFromVariant),
+      };
+      localStorage.setItem(COMPARE_BOARD_STORAGE_KEY, JSON.stringify(safe));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [compareState]);
 
   // Persist text fields, preferences, and reasonably sized images to localStorage
   useEffect(() => {
@@ -1371,6 +1486,473 @@ export default function App() {
     notifyUndoable('Sample content reset');
   }, [history.commit, notifyUndoable]);
 
+  // --- Compare Board Handlers (all undoable) ---
+
+  const updateCompareConfig = useCallback(
+    (patch: Partial<CompareBoardState>) => {
+      const label =
+        'surfaceMode' in patch
+          ? 'Change Compare Surface'
+          : 'columns' in patch
+          ? 'Change Compare Columns'
+          : 'statusFilter' in patch
+          ? 'Filter Compare Variants'
+          : 'hideEliminated' in patch
+          ? 'Toggle Eliminated Variants'
+          : 'Update Compare Board';
+      history.commit(label, (prev) => ({
+        ...prev,
+        compareState: { ...prev.compareState, ...patch },
+      }));
+    },
+    [history.commit]
+  );
+
+  const addCompareVariant = useCallback(() => {
+    history.commit('Add Compare Variant', (prev) => {
+      const nextNum = prev.compareState.variants.length + 1;
+      const newVar: CompareVariant = {
+        id: makeVariantId(),
+        label: `Variant ${String(nextNum).padStart(2, '0')}`,
+        status: 'active',
+        formatType: 'single-media',
+        overrides: {},
+      };
+      return {
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: [...prev.compareState.variants, newVar],
+        },
+      };
+    });
+    notify('Variant added');
+  }, [history.commit, notify]);
+
+  const updateCompareVariant = useCallback(
+    (
+      variantId: string,
+      patch: {
+        label?: string;
+        status?: CompareVariantStatus;
+        formatType?: ComparePostFormat;
+        overrides?: Partial<CompareVariantOverrides>;
+      },
+      discrete = true
+    ) => {
+      const updater = (prev: StudioDocument): StudioDocument => ({
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: prev.compareState.variants.map((v) =>
+            v.id !== variantId
+              ? v
+              : {
+                  ...v,
+                  ...(patch.label !== undefined ? { label: patch.label } : {}),
+                  ...(patch.status !== undefined ? { status: patch.status } : {}),
+                  ...(patch.formatType !== undefined ? { formatType: patch.formatType } : {}),
+                  ...(patch.overrides
+                    ? { overrides: { ...v.overrides, ...patch.overrides } }
+                    : {}),
+                }
+          ),
+        },
+      });
+      const label = patch.status
+        ? `Mark Variant ${patch.status}`
+        : patch.formatType
+        ? 'Change Variant Format'
+        : patch.label
+        ? 'Rename Variant'
+        : 'Update Variant';
+      if (discrete) {
+        history.commit(label, updater);
+      } else {
+        history.recordDebounced(label, updater);
+      }
+    },
+    [history.commit, history.recordDebounced]
+  );
+
+  const duplicateCompareVariant = useCallback(
+    (variantId: string) => {
+      history.commit('Duplicate Variant', (prev) => {
+        const idx = prev.compareState.variants.findIndex((v) => v.id === variantId);
+        if (idx === -1) return prev;
+        const src = prev.compareState.variants[idx];
+        const copy: CompareVariant = {
+          ...src,
+          id: makeVariantId(),
+          label: `${src.label} Copy`,
+          status: 'active',
+          overrides: {
+            ...src.overrides,
+            postMediaUrls: src.overrides.postMediaUrls
+              ? [...src.overrides.postMediaUrls]
+              : undefined,
+          },
+        };
+        const next = [...prev.compareState.variants];
+        next.splice(idx + 1, 0, copy);
+        return {
+          ...prev,
+          compareState: { ...prev.compareState, variants: next },
+        };
+      });
+    },
+    [history.commit]
+  );
+
+  const deleteCompareVariant = useCallback(
+    (variantId: string) => {
+      history.commit('Delete Variant', (prev) => ({
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: prev.compareState.variants.filter((v) => v.id !== variantId),
+        },
+      }));
+      notifyUndoable('Variant removed');
+    },
+    [history.commit, notifyUndoable]
+  );
+
+  const clearEliminatedVariants = useCallback(() => {
+    history.commit('Clear Eliminated Variants', (prev) => ({
+      ...prev,
+      compareState: {
+        ...prev.compareState,
+        variants: prev.compareState.variants.filter((v) => v.status !== 'eliminated'),
+      },
+    }));
+    notifyUndoable('Cleared eliminated variants');
+  }, [history.commit, notifyUndoable]);
+
+  const resetCompareBoard = useCallback(() => {
+    history.commit('Reset Compare Board', (prev) => ({
+      ...prev,
+      compareState: createDefaultCompareState(),
+    }));
+    notifyUndoable('Compare board reset');
+  }, [history.commit, notifyUndoable]);
+
+  const spawnThemeMatrix = useCallback(() => {
+    history.commit('Add Theme Matrix', (prev) => {
+      const additions: CompareVariant[] = [
+        {
+          id: makeVariantId('tm'),
+          label: 'Light',
+          status: 'active',
+          formatType: 'single-media',
+          overrides: { themeOverride: 'light' },
+        },
+        {
+          id: makeVariantId('tm'),
+          label: 'Dim',
+          status: 'active',
+          formatType: 'single-media',
+          overrides: { themeOverride: 'dim' },
+        },
+        {
+          id: makeVariantId('tm'),
+          label: 'Lights Out',
+          status: 'active',
+          formatType: 'single-media',
+          overrides: { themeOverride: 'lights-out' },
+        },
+      ];
+      return {
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: [...prev.compareState.variants, ...additions],
+        },
+      };
+    });
+    notify('Added Light, Dim & Lights Out');
+  }, [history.commit, notify]);
+
+  const spawnFormatMatrix = useCallback(() => {
+    const formats: { fmt: ComparePostFormat; label: string }[] = [
+      { fmt: 'single-media', label: 'Single' },
+      { fmt: 'text-only', label: 'Text Only' },
+      { fmt: 'long-post', label: 'Long Post' },
+      { fmt: 'carousel', label: 'Carousel' },
+      { fmt: 'article', label: 'Article' },
+      { fmt: 'link-card', label: 'Link Card' },
+      { fmt: 'quote-post', label: 'Quote' },
+    ];
+    history.commit('Add Format Matrix', (prev) => ({
+      ...prev,
+      compareState: {
+        ...prev.compareState,
+        surfaceMode: 'feed-post',
+        variants: [
+          ...prev.compareState.variants,
+          ...formats.map((item) => ({
+            id: makeVariantId('fm'),
+            label: item.label,
+            status: 'active' as const,
+            formatType: item.fmt,
+            overrides: {},
+          })),
+        ],
+      },
+    }));
+    notify('Added 7 post format variants');
+  }, [history.commit, notify]);
+
+  const splitBulkCopyToVariants = useCallback(
+    (slot: 'postText' | 'bio' | 'displayName', rawText: string) => {
+      const lines = rawText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length === 0) return;
+      history.commit(`Add ${lines.length} Copy Variants`, (prev) => ({
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          surfaceMode:
+            slot === 'postText'
+              ? 'feed-post'
+              : prev.compareState.surfaceMode === 'feed-post'
+              ? 'desktop-profile'
+              : prev.compareState.surfaceMode,
+          variants: [
+            ...prev.compareState.variants,
+            ...lines.map((line, i) => ({
+              id: makeVariantId('cp'),
+              label: `Copy ${String(prev.compareState.variants.length + i + 1).padStart(2, '0')}`,
+              status: 'active' as const,
+              formatType: slot === 'postText' ? ('text-only' as const) : ('single-media' as const),
+              overrides: { [slot]: line },
+            })),
+          ],
+        },
+      }));
+      notify(`Created ${lines.length} variant${lines.length > 1 ? 's' : ''}`);
+    },
+    [history.commit, notify]
+  );
+
+  const createVariantsFromImages = useCallback(
+    (images: ExtractedClipboardImage[]) => {
+      if (images.length === 0) return;
+      history.commit(
+        images.length > 1 ? `Add ${images.length} Image Variants` : 'Add Image Variant',
+        (prev) => {
+          const mode = prev.compareState.surfaceMode;
+          const startIdx = prev.compareState.variants.length;
+          const created: CompareVariant[] = images.map((img, i) => {
+            const overrides: CompareVariantOverrides =
+              mode === 'pfp-matrix'
+                ? { avatarUrl: img.url }
+                : mode === 'banner-strip'
+                ? { bannerUrl: img.url }
+                : { postMediaUrls: [img.url] };
+            return {
+              id: makeVariantId('img'),
+              label: `Paste ${String(startIdx + i + 1).padStart(2, '0')}`,
+              status: 'active',
+              formatType: mode === 'feed-post' ? 'single-media' : undefined,
+              overrides,
+            };
+          });
+          return {
+            ...prev,
+            compareState: {
+              ...prev.compareState,
+              variants: [...prev.compareState.variants, ...created],
+            },
+          };
+        }
+      );
+      notify(
+        images.length > 1
+          ? `Added ${images.length} variants to Compare`
+          : 'Added variant to Compare'
+      );
+    },
+    [history.commit, notify]
+  );
+
+  const applyImagesToVariant = useCallback(
+    (variantId: string, images: ExtractedClipboardImage[]) => {
+      if (images.length === 0) return;
+      history.commit('Paste Variant Media', (prev) => {
+        const mode = prev.compareState.surfaceMode;
+        return {
+          ...prev,
+          compareState: {
+            ...prev.compareState,
+            variants: prev.compareState.variants.map((v) => {
+              if (v.id !== variantId) return v;
+              if (mode === 'pfp-matrix') {
+                return { ...v, overrides: { ...v.overrides, avatarUrl: images[0].url } };
+              }
+              if (mode === 'banner-strip') {
+                return { ...v, overrides: { ...v.overrides, bannerUrl: images[0].url } };
+              }
+              return {
+                ...v,
+                overrides: {
+                  ...v.overrides,
+                  postMediaUrls: images.map((img) => img.url),
+                },
+              };
+            }),
+          },
+        };
+      });
+      notify('Variant media updated');
+    },
+    [history.commit, notify]
+  );
+
+  const handleUploadVariantMedia = useCallback(
+    async (variantId: string, slot: 'avatar' | 'banner' | 'post', file: File) => {
+      try {
+        const img = await createImageBlobFromFile(file);
+        history.commit('Update Variant Media', (prev) => ({
+          ...prev,
+          compareState: {
+            ...prev.compareState,
+            variants: prev.compareState.variants.map((v) => {
+              if (v.id !== variantId) return v;
+              if (slot === 'avatar') {
+                return { ...v, overrides: { ...v.overrides, avatarUrl: img.url } };
+              }
+              if (slot === 'banner') {
+                return { ...v, overrides: { ...v.overrides, bannerUrl: img.url } };
+              }
+              return { ...v, overrides: { ...v.overrides, postMediaUrls: [img.url] } };
+            }),
+          },
+        }));
+        notify('Variant updated');
+      } catch {
+        notify('Could not read variant image');
+      }
+    },
+    [history.commit, notify]
+  );
+
+  const handleAddCompareFiles = useCallback(
+    async (files: FileList | File[]) => {
+      const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
+      if (list.length === 0) return;
+      try {
+        const loaded = await Promise.all(list.map((f) => createImageBlobFromFile(f)));
+        createVariantsFromImages(loaded);
+      } catch {
+        notify('Could not read one or more images');
+      }
+    },
+    [createVariantsFromImages, notify]
+  );
+
+  const moveCarouselSlidesToCompare = useCallback(
+    (images: ExtractedClipboardImage[]) => {
+      if (images.length === 0) return;
+      // Undo the just-committed carousel slide paste so Move to Compare stays 1 clean undo step
+      history.undo();
+      createVariantsFromImages(images);
+    },
+    [createVariantsFromImages, history.undo]
+  );
+
+  // --- Direct URL-safe Clipboard Paste Handlers (keeps blob: URLs in Undo/Redo) ---
+
+  const handlePasteAvatar = useCallback(
+    (img: ExtractedClipboardImage) => {
+      didEditMediaRef.current = true;
+      history.commit('Paste Avatar', (prev) => ({
+        ...prev,
+        media: {
+          ...prev.media,
+          pfpUrl: img.url,
+          pfpName: img.name,
+          pfpSample: 'custom',
+          pfpWidth: img.width,
+          pfpHeight: img.height,
+          pfpZoom: 1,
+          pfpPanX: 0,
+          pfpPanY: 0,
+        },
+      }));
+    },
+    [history.commit]
+  );
+
+  const handlePasteBanner = useCallback(
+    (img: ExtractedClipboardImage) => {
+      didEditMediaRef.current = true;
+      history.commit('Paste Banner', (prev) => ({
+        ...prev,
+        media: {
+          ...prev.media,
+          bannerUrl: img.url,
+          bannerName: img.name,
+          bannerIsCustom: true,
+          bannerWidth: img.width,
+          bannerHeight: img.height,
+          bannerZoom: 1,
+          bannerPanX: 0,
+          bannerPanY: 0,
+        },
+      }));
+    },
+    [history.commit]
+  );
+
+  const handlePastePostImage = useCallback(
+    (img: ExtractedClipboardImage) => {
+      didEditMediaRef.current = true;
+      history.commit('Paste Feed Image', (prev) => ({
+        ...prev,
+        media: {
+          ...prev.media,
+          postImageUrl: img.url,
+          postImageName: img.name,
+        },
+      }));
+    },
+    [history.commit]
+  );
+
+  const handlePasteCarouselImages = useCallback(
+    (images: ExtractedClipboardImage[]) => {
+      if (images.length === 0) return;
+      didEditPostMediaRef.current = true;
+      history.commit(
+        images.length > 1 ? `Paste ${images.length} Carousel Slides` : 'Paste Carousel Slide',
+        (prev) => {
+          const remaining = Math.max(0, 20 - prev.postState.carouselSlides.length);
+          const chosen = images.slice(0, Math.max(0, remaining));
+          if (chosen.length === 0) return prev;
+          const loaded: CarouselSlide[] = chosen.map((img, idx) => ({
+            id: `slide-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            url: img.url,
+            name: img.name,
+            width: img.width,
+            height: img.height,
+          }));
+          return {
+            ...prev,
+            postState: {
+              ...prev.postState,
+              carouselSlides: [...prev.postState.carouselSlides, ...loaded],
+              activeSlideIndex: prev.postState.carouselSlides.length,
+            },
+          };
+        }
+      );
+    },
+    [history.commit]
+  );
+
   const handleResetAll = useCallback(() => {
     didEditMediaRef.current = true;
     didEditPostMediaRef.current = true;
@@ -1385,6 +1967,7 @@ export default function App() {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(POST_FORMAT_STORAGE_KEY);
       localStorage.removeItem(CANVAS_LAYOUT_STORAGE_KEY);
+      localStorage.removeItem(COMPARE_BOARD_STORAGE_KEY);
     } catch {
       // Ignore
     }
@@ -1466,6 +2049,26 @@ export default function App() {
           onResetContent={handleResetContent}
           onResetAll={handleResetAll}
           onNotify={notify}
+          compareState={compareState}
+          onUpdateCompareConfig={updateCompareConfig}
+          onAddCompareVariant={addCompareVariant}
+          onUpdateCompareVariant={updateCompareVariant}
+          onDuplicateCompareVariant={duplicateCompareVariant}
+          onDeleteCompareVariant={deleteCompareVariant}
+          onClearEliminatedVariants={clearEliminatedVariants}
+          onResetCompareBoard={resetCompareBoard}
+          onSpawnThemeMatrix={spawnThemeMatrix}
+          onSpawnFormatMatrix={spawnFormatMatrix}
+          onSplitBulkCopyToVariants={splitBulkCopyToVariants}
+          onUploadVariantMedia={handleUploadVariantMedia}
+          onAddCompareFiles={handleAddCompareFiles}
+          onCreateVariantsFromImages={createVariantsFromImages}
+          onApplyImagesToVariant={applyImagesToVariant}
+          onMoveCarouselSlidesToCompare={moveCarouselSlidesToCompare}
+          onPasteAvatar={handlePasteAvatar}
+          onPasteBanner={handlePasteBanner}
+          onPastePostImage={handlePastePostImage}
+          onPasteCarouselImages={handlePasteCarouselImages}
         />
       )}
       <Toast
