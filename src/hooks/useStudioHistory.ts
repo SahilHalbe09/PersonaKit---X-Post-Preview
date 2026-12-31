@@ -62,6 +62,8 @@ function collectBlobUrls(doc: StudioDocument, out: Set<string>) {
   for (const variant of doc.compareState.variants) {
     push(variant.overrides.avatarUrl);
     push(variant.overrides.bannerUrl);
+    push(variant.overrides.articleCoverUrl);
+    push(variant.overrides.linkImageUrl);
     if (variant.overrides.postMediaUrls) {
       for (const u of variant.overrides.postMediaUrls) {
         push(u);

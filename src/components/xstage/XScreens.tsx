@@ -204,11 +204,13 @@ export function InlineText({
       title="Double-click to edit inline"
       onDoubleClick={(e) => {
         e.stopPropagation();
+        window.dispatchEvent(new CustomEvent('xstage:inline-edit'));
         setEditing(true);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          window.dispatchEvent(new CustomEvent('xstage:inline-edit'));
           setEditing(true);
         }
       }}
@@ -285,11 +287,13 @@ export function InlineRichArea({
       title="Double-click to edit inline"
       onDoubleClick={(e) => {
         e.stopPropagation();
+        window.dispatchEvent(new CustomEvent('xstage:inline-edit'));
         setEditing(true);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          window.dispatchEvent(new CustomEvent('xstage:inline-edit'));
           setEditing(true);
         }
       }}
@@ -340,16 +344,25 @@ export function XAvatar({
         inputRef.current?.click();
       }}
     >
-      <img
-        src={media.pfpUrl}
-        alt={identity.displayName || 'Profile avatar'}
-        referrerPolicy="no-referrer"
-        className="h-full w-full object-cover"
-        style={{
-          transform: `translate(${media.pfpPanX}%, ${media.pfpPanY}%) scale(${media.pfpZoom})`,
-          transformOrigin: 'center center',
-        }}
-      />
+      {media.pfpUrl ? (
+        <img
+          src={media.pfpUrl}
+          alt={identity.displayName || 'Profile avatar'}
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover"
+          style={{
+            transform: `translate(${media.pfpPanX}%, ${media.pfpPanY}%) scale(${media.pfpZoom})`,
+            transformOrigin: 'center center',
+          }}
+        />
+      ) : (
+        <div
+          className="flex h-full w-full items-center justify-center bg-[#27272A] font-semibold text-[#A1A1AA]"
+          style={{ fontSize: Math.max(10, Math.round(size * 0.36)) }}
+        >
+          {(identity.displayName || 'X').trim().charAt(0).toUpperCase()}
+        </div>
+      )}
       {onUploadPfp && (
         <>
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 text-white opacity-0 transition-opacity duration-150 group-hover/pfp:opacity-100">
@@ -1097,7 +1110,7 @@ export function ReplyThreadScreen({
             <span style={{ color: p.muted }}>@founder_sam · 4h</span>
           </div>
           <p className="mt-1 text-[14px] leading-[1.4]">
-            What&apos;s the one pre-launch branding check most founders skip before changing their X profile for a big announcement?
+            What&apos;s the quickest way to catch crop and contrast bugs before updating a profile for launch day?
           </p>
         </div>
       </div>

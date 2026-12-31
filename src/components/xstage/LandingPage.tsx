@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   GalleryHorizontalEnd,
   LayoutGrid,
   Moon,
   Scan,
+  Search,
   Sun,
   Sunset,
 } from 'lucide-react';
@@ -15,6 +16,14 @@ import type {
   SampleContent,
   XTheme,
 } from '../../types';
+import { isMacPlatform } from '../../hooks/useStudioHistory';
+import {
+  formatBindingParts,
+  loadRecentCommandIds,
+  recordRecentCommandId,
+  type StudioCommand,
+} from '../../utils/shortcuts';
+import { CommandPalette } from '../canvas/CommandPalette';
 import { SegmentedControl } from '../ui/Controls';
 import { ScaledDesktopFrame } from '../ui/ScaledDesktopFrame';
 import { DesktopPostColumn } from './PostFormatScreens';
@@ -62,8 +71,67 @@ export function LandingPage({
   onOpenPosts,
   onGoHome,
 }: LandingPageProps) {
+  const isMac = useMemo(() => isMacPlatform(), []);
   const [previewTheme, setPreviewTheme] = useState<XTheme>(initialTheme);
   const [heroSlideIndex, setHeroSlideIndex] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommandIds());
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!e.repeat) setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const landingCommands = useMemo<StudioCommand[]>(
+    () => [
+      {
+        id: 'landing-open-studio',
+        label: 'Open Studio',
+        category: 'Navigation',
+        aliases: ['canvas', 'workspace', 'profile', 'editor'],
+        run: () => onOpenStudio(),
+      },
+      {
+        id: 'landing-open-posts',
+        label: 'Preview 2026 Posts',
+        category: 'Navigation',
+        aliases: ['carousel', 'article', 'liquid glass', 'posts'],
+        run: () => onOpenPosts(),
+      },
+      {
+        id: 'landing-theme-light',
+        label: 'Preview Theme: Light',
+        category: 'View',
+        aliases: ['white', 'day'],
+        status: previewTheme === 'light' ? 'Active' : undefined,
+        run: () => setPreviewTheme('light'),
+      },
+      {
+        id: 'landing-theme-dim',
+        label: 'Preview Theme: Dim',
+        category: 'View',
+        aliases: ['slate', 'blue'],
+        status: previewTheme === 'dim' ? 'Active' : undefined,
+        run: () => setPreviewTheme('dim'),
+      },
+      {
+        id: 'landing-theme-dark',
+        label: 'Preview Theme: Lights Out',
+        category: 'View',
+        aliases: ['dark', 'black', 'oled'],
+        status: previewTheme === 'dark' ? 'Active' : undefined,
+        run: () => setPreviewTheme('dark'),
+      },
+    ],
+    [onOpenPosts, onOpenStudio, previewTheme]
+  );
 
   // Keep the hero carousel card locked to the 2026 swipeable carousel format while reflecting live user assets.
   const heroPostState = useMemo<PostStudioState>(
@@ -107,14 +175,37 @@ export function LandingPage({
             <span className="xs-ui-title text-[#FAFAFA]">XStage</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenStudio}
-            className="xs-ui-label inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#FAFAFA] px-3.5 text-[#09090B] transition-colors duration-150 hover:bg-[#E4E4E7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FAFAFA]/40"
-          >
-            <span>Open Studio</span>
-            <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-export-ignore="true"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open Command Palette"
+              title={`Command Palette (${isMac ? '⌘K' : 'Ctrl K'})`}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#222227] bg-[#111114]/90 px-2.5 text-[#A1A1AA] transition-colors duration-150 hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+            >
+              <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span className="hidden items-center gap-0.5 sm:inline-flex">
+                {formatBindingParts({ key: 'k', mod: true }, isMac).map((part) => (
+                  <kbd
+                    key={part}
+                    className="font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
+                  >
+                    {part}
+                  </kbd>
+                ))}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenStudio}
+              className="xs-ui-label inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#FAFAFA] px-3.5 text-[#09090B] transition-colors duration-150 hover:bg-[#E4E4E7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FAFAFA]/40"
+            >
+              <span>Open Studio</span>
+              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -272,6 +363,18 @@ export function LandingPage({
           </span>
         </div>
       </footer>
+
+      <CommandPalette
+        open={paletteOpen}
+        commands={landingCommands}
+        recentIds={recentCommandIds}
+        isMac={isMac}
+        onClose={() => setPaletteOpen(false)}
+        onExecute={(cmd) => {
+          setRecentCommandIds(recordRecentCommandId(cmd.id));
+          cmd.run();
+        }}
+      />
     </div>
   );
 }

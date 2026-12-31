@@ -169,19 +169,19 @@ export function CommandPalette({
             onClose();
             return;
           }
-          if (e.key === 'ArrowDown') {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             pointerMovedRef.current = false;
-            if (flatItems.length > 0) {
-              setActiveIndex((prev) => (prev + 1) % flatItems.length);
-            }
-            return;
-          }
-          if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            pointerMovedRef.current = false;
-            if (flatItems.length > 0) {
-              setActiveIndex((prev) => (prev - 1 + flatItems.length) % flatItems.length);
+            const len = flatItems.length;
+            if (len > 0) {
+              const delta = e.key === 'ArrowDown' ? 1 : -1;
+              setActiveIndex((prev) => {
+                for (let step = 1; step <= len; step++) {
+                  const candidate = (prev + delta * step + len * 2) % len;
+                  if (!flatItems[candidate]?.command.disabled) return candidate;
+                }
+                return prev;
+              });
             }
             return;
           }

@@ -203,28 +203,29 @@ export const SCREEN_REGISTRY: ScreenMeta[] = [
 ];
 
 export const DEFAULT_PROFILE_IDENTITY: ProfileIdentity = {
-  displayName: 'Alex Mercer',
-  handle: 'alexmercer',
+  displayName: 'Devon Park',
+  handle: 'devonpark',
   verified: 'blue',
-  bio: 'Building software tools at @mercerlabs. Design systems, typography, and fast interfaces → mercerlabs.io',
-  location: 'San Francisco',
-  website: 'mercerlabs.io',
-  joinDate: 'Joined April 2021',
-  following: '418',
-  followers: '18.4K',
+  bio: 'Designing dev tools & local-first interfaces at @fieldworkui. Notes on layout math, typography, and fast web apps → fieldwork.dev',
+  location: 'Seattle, WA',
+  website: 'fieldwork.dev',
+  joinDate: 'Joined March 2019',
+  following: '386',
+  followers: '24.6K',
 };
 
 export const DEFAULT_SAMPLE_CONTENT: SampleContent = {
   tweetText:
-    'Always inspect your avatar at 24px and 32px across Light, Dim, and Dark before shipping.\n\nA thin border ring saves most dark marks from disappearing on pure black.',
+    'Shipped a dark-mode mark last week and didn’t notice the outer edge vanished on Lights Out until a reply thread loaded.\n\nAlways check 24px and 32px across Light, Dim, and pure black before pushing assets live.',
   tweetTime: '2h',
-  replyText: 'Centering logos inside the mobile safe zone fixes most header crops immediately.',
-  dmMessage: 'Checked the new banner on mobile — looks crisp in both themes.',
-  dmReply: 'Thanks. Exported at 1500×500.',
+  replyText:
+    'Put the mark inside a 24px circle on pure black and check the mobile header crop. Fixes most launch mistakes in ten seconds.',
+  dmMessage: 'Sent the revised 1500×500 header and 4:5 deck. Kept the wordmark centered for iOS.',
+  dmReply: 'Just checked both frames — clean edge on mobile and desktop. Good to schedule.',
 };
 
-export const STORAGE_KEY = 'xstage_studio_v2';
-export const POST_FORMAT_STORAGE_KEY = 'xstage_post_formats_v1';
+export const STORAGE_KEY = 'xstage_studio_v3';
+export const POST_FORMAT_STORAGE_KEY = 'xstage_post_formats_v2';
 
 export type StudioMode = 'profile' | 'post-formats';
 export type InspectorTab = 'media' | 'profile' | 'copy';
@@ -312,16 +313,16 @@ export interface PostStudioState {
 }
 
 export const DEFAULT_POST_TEXT_LONG =
-  'Tested X’s 2026 carousel and Liquid Glass bar across recent launches.\n\nSlides exported at 16:9 crop on both sides inside the iOS carousel.\n\nSafe ratios:\n• Mobile: 4:5 to 20:17\n• Desktop: 3:4 to 4:3\n• Keep captions above the bottom bar\n\nCheck both frames side by side → mercerlabs.io';
+  'Most launch graphics break on X for two boring reasons:\naspect ratios and translucent overlays.\n\nAudited 40 recent launches on Desktop and iOS 26.\nHere is what consistently gets clipped:\n\n• 16:9 carousel slides lose left/right margins on mobile\n• Bottom captions slip under the Liquid Glass pill bar\n• Dark avatars vanish against Lights Out at 24px\n\nFull crop guide → fieldwork.dev';
 
 export const DEFAULT_POST_TEXT_SHORT =
-  'Checking slide crops across Desktop and Mobile before publishing.';
+  'Checking slide crops and edge contrast across Desktop and iOS before publishing.';
 
 export const DEFAULT_POST_METRICS: PostMetrics = {
-  replies: '42',
-  reposts: '128',
-  likes: '1.4K',
-  views: '48.2K',
+  replies: '38',
+  reposts: '114',
+  likes: '1.2K',
+  views: '41.8K',
 };
 
 export interface PersistedXStageState {
@@ -367,10 +368,31 @@ export type CompareVariantStatus = 'active' | 'shortlist' | 'eliminated' | 'winn
 
 export type CompareThemeOverride = 'light' | 'dim' | 'lights-out';
 
+export type CompareMediaSlot = 'avatar' | 'banner' | 'post' | 'articleCover' | 'linkImage';
+
+export interface MediaTransform {
+  zoom: number; // 1 to 2
+  panX: number; // -45 to 45 % (avatar/post/article/link), -40 to 40 % (banner)
+  panY: number; // -45 to 45 % (avatar/post/article/link), -40 to 40 % (banner)
+}
+
+export const DEFAULT_MEDIA_TRANSFORM: MediaTransform = {
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+};
+
 export interface CompareVariantOverrides {
   avatarUrl?: string;
   bannerUrl?: string;
   postMediaUrls?: string[];
+  articleCoverUrl?: string;
+  linkImageUrl?: string;
+  avatarTransform?: MediaTransform;
+  bannerTransform?: MediaTransform;
+  postMediaTransforms?: Record<number, MediaTransform>;
+  articleCoverTransform?: MediaTransform;
+  linkImageTransform?: MediaTransform;
   displayName?: string;
   handle?: string;
   bio?: string;
@@ -398,7 +420,7 @@ export interface CompareBoardState {
   hideEliminated: boolean;
 }
 
-export const COMPARE_BOARD_STORAGE_KEY = 'xstage_compare_board_v1';
+export const COMPARE_BOARD_STORAGE_KEY = 'xstage_compare_board_v2';
 
 export function mapCompareThemeToXTheme(
   override: CompareThemeOverride | undefined,
@@ -406,4 +428,127 @@ export function mapCompareThemeToXTheme(
 ): XTheme {
   if (!override) return globalTheme;
   return override === 'lights-out' ? 'dark' : override;
+}
+
+export function isDefaultMediaTransform(t: MediaTransform | undefined): boolean {
+  if (!t) return true;
+  return Math.abs(t.zoom - 1) < 0.001 && t.panX === 0 && t.panY === 0;
+}
+
+export function cloneMediaTransform(t: MediaTransform | undefined): MediaTransform | undefined {
+  if (!t) return undefined;
+  return { zoom: t.zoom, panX: t.panX, panY: t.panY };
+}
+
+export function clonePostMediaTransforms(
+  map: Record<number, MediaTransform> | undefined
+): Record<number, MediaTransform> | undefined {
+  if (!map) return undefined;
+  const out: Record<number, MediaTransform> = {};
+  for (const key of Object.keys(map)) {
+    const idx = Number(key);
+    const entry = map[idx];
+    if (entry && Number.isFinite(idx)) {
+      out[idx] = { zoom: entry.zoom, panX: entry.panX, panY: entry.panY };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Resolves the effective MediaTransform for a Compare variant's slot (and optional slide index).
+ * - If the variant has an explicit transform override, use it.
+ * - If the variant uses its own custom image for that slot, start at neutral (100%, 0, 0).
+ * - Otherwise inherit the global Studio transform (avatar/banner) or neutral defaults.
+ */
+export function resolveVariantMediaTransform(
+  overrides: CompareVariantOverrides,
+  slot: CompareMediaSlot,
+  globalMedia: MediaAssetState,
+  slideIndex = 0
+): MediaTransform {
+  if (slot === 'avatar') {
+    if (overrides.avatarTransform) return overrides.avatarTransform;
+    if (overrides.avatarUrl !== undefined) return DEFAULT_MEDIA_TRANSFORM;
+    return {
+      zoom: globalMedia.pfpZoom,
+      panX: globalMedia.pfpPanX,
+      panY: globalMedia.pfpPanY,
+    };
+  }
+  if (slot === 'banner') {
+    if (overrides.bannerTransform) return overrides.bannerTransform;
+    if (overrides.bannerUrl !== undefined) return DEFAULT_MEDIA_TRANSFORM;
+    return {
+      zoom: globalMedia.bannerZoom,
+      panX: globalMedia.bannerPanX,
+      panY: globalMedia.bannerPanY,
+    };
+  }
+  if (slot === 'articleCover') {
+    return overrides.articleCoverTransform ?? DEFAULT_MEDIA_TRANSFORM;
+  }
+  if (slot === 'linkImage') {
+    return overrides.linkImageTransform ?? DEFAULT_MEDIA_TRANSFORM;
+  }
+  return overrides.postMediaTransforms?.[slideIndex] ?? DEFAULT_MEDIA_TRANSFORM;
+}
+
+export function hasCustomTransformOverride(o: CompareVariantOverrides): boolean {
+  if (o.avatarTransform && !isDefaultMediaTransform(o.avatarTransform)) return true;
+  if (o.bannerTransform && !isDefaultMediaTransform(o.bannerTransform)) return true;
+  if (o.articleCoverTransform && !isDefaultMediaTransform(o.articleCoverTransform)) return true;
+  if (o.linkImageTransform && !isDefaultMediaTransform(o.linkImageTransform)) return true;
+  if (o.postMediaTransforms) {
+    return Object.values(o.postMediaTransforms).some((t) => !isDefaultMediaTransform(t));
+  }
+  return false;
+}
+
+export function remapPostMediaTransformsOnRemove(
+  map: Record<number, MediaTransform> | undefined,
+  removedIdx: number
+): Record<number, MediaTransform> | undefined {
+  if (!map) return undefined;
+  const out: Record<number, MediaTransform> = {};
+  for (const key of Object.keys(map)) {
+    const idx = Number(key);
+    const entry = map[idx];
+    if (!entry || idx === removedIdx) continue;
+    out[idx > removedIdx ? idx - 1 : idx] = { ...entry };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function remapPostMediaTransformsOnReorder(
+  map: Record<number, MediaTransform> | undefined,
+  fromIdx: number,
+  toIdx: number,
+  totalLength: number
+): Record<number, MediaTransform> | undefined {
+  if (!map || fromIdx === toIdx) return clonePostMediaTransforms(map);
+  const order = Array.from({ length: totalLength }, (_, i) => i);
+  const [moved] = order.splice(fromIdx, 1);
+  if (moved === undefined) return clonePostMediaTransforms(map);
+  order.splice(toIdx, 0, moved);
+  const out: Record<number, MediaTransform> = {};
+  order.forEach((oldIdx, newIdx) => {
+    const entry = map[oldIdx];
+    if (entry) {
+      out[newIdx] = { ...entry };
+    }
+  });
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function cloneVariantOverrides(o: CompareVariantOverrides): CompareVariantOverrides {
+  return {
+    ...o,
+    postMediaUrls: o.postMediaUrls ? [...o.postMediaUrls] : undefined,
+    avatarTransform: cloneMediaTransform(o.avatarTransform),
+    bannerTransform: cloneMediaTransform(o.bannerTransform),
+    articleCoverTransform: cloneMediaTransform(o.articleCoverTransform),
+    linkImageTransform: cloneMediaTransform(o.linkImageTransform),
+    postMediaTransforms: clonePostMediaTransforms(o.postMediaTransforms),
+  };
 }

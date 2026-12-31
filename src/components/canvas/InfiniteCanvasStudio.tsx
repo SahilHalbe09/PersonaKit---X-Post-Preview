@@ -23,6 +23,7 @@ import {
   Minus,
   Moon,
   MousePointer2,
+  Play,
   Plus,
   Redo2,
   RotateCcw,
@@ -39,12 +40,14 @@ import type {
   ArticleData,
   AvatarSampleKey,
   CompareBoardState,
+  CompareMediaSlot,
   ComparePostFormat,
   CompareVariant,
   CompareVariantOverrides,
   CompareVariantStatus,
   LinkCardData,
   MediaAssetState,
+  MediaTransform,
   PostFormatId,
   PostMetrics,
   PostStudioState,
@@ -54,6 +57,7 @@ import type {
   StudioMode,
   XTheme,
 } from '../../types';
+import { resolveVariantMediaTransform } from '../../types';
 import {
   classifyAspectRoute,
   clipboardEventHasImage,
@@ -99,6 +103,18 @@ import {
   recordRecentCommandId,
   type StudioCommand,
 } from '../../utils/shortcuts';
+import {
+  dismissMediaHint,
+  getTutorialStatus,
+  hasUsedCustomMedia,
+  hasUsedInlineEdit,
+  isMediaHintDismissed,
+  markCustomMediaUsed,
+  markInlineEditUsed,
+  resetAllOnboardingState,
+  setTutorialStatus,
+} from '../../utils/onboarding';
+import { AnchoredPortalMenu } from '../ui/AnchoredPortalMenu';
 import { SegmentedControl } from '../ui/Controls';
 import { DesktopPostColumn, MobilePostFrame } from '../xstage/PostFormatScreens';
 import {
@@ -114,6 +130,7 @@ import {
 import { CanvasDockPopovers, type DockPopoverId } from './CanvasDockPopovers';
 import { CommandPalette } from './CommandPalette';
 import { CompareBoardSection } from './CompareBoardSection';
+import { InteractiveTutorial, STUDIO_TOUR_STEPS } from './InteractiveTutorial';
 import {
   CANVAS_FRAME_HEADER_HEIGHT,
   CANVAS_FRAME_MAP,
@@ -225,10 +242,42 @@ interface InfiniteCanvasStudioProps {
   onSpawnThemeMatrix: () => void;
   onSpawnFormatMatrix: () => void;
   onSplitBulkCopyToVariants: (slot: 'postText' | 'bio' | 'displayName', rawText: string) => void;
-  onUploadVariantMedia: (variantId: string, slot: 'avatar' | 'banner' | 'post', file: File) => void;
+  onUploadVariantMedia: (
+    variantId: string,
+    slot: CompareMediaSlot,
+    file: File,
+    targetVariantIds?: string[]
+  ) => void;
+  onClearVariantMediaSlot: (variantId: string, slot: CompareMediaSlot) => void;
+  onResetVariantMediaSlot: (variantIds: string[], slot: CompareMediaSlot) => void;
+  onUpdateVariantSlides: (
+    variantId: string,
+    nextSlides: string[],
+    label: string,
+    nextTransforms?: Record<number, MediaTransform> | null
+  ) => void;
+  onVariantTransformStart: (label: string) => void;
+  onVariantTransformEnd: () => void;
+  onUpdateVariantTransform: (
+    variantIds: string[],
+    slot: CompareMediaSlot,
+    patch: Partial<MediaTransform>,
+    slideIndex?: number,
+    discrete?: boolean
+  ) => void;
+  onResetVariantTransform: (
+    variantIds: string[],
+    slot: CompareMediaSlot,
+    slideIndex?: number
+  ) => void;
+  onApplyVariantToStudio: (variantId: string) => void;
   onAddCompareFiles: (files: FileList | File[]) => void;
   onCreateVariantsFromImages: (images: ExtractedClipboardImage[]) => void;
-  onApplyImagesToVariant: (variantId: string, images: ExtractedClipboardImage[]) => void;
+  onApplyImagesToVariant: (
+    variantIdOrIds: string | string[],
+    images: ExtractedClipboardImage[],
+    explicitSlot?: CompareMediaSlot
+  ) => void;
   onMoveCarouselSlidesToCompare: (images: ExtractedClipboardImage[]) => void;
   onPasteAvatar: (img: ExtractedClipboardImage) => void;
   onPasteBanner: (img: ExtractedClipboardImage) => void;
@@ -389,6 +438,14 @@ export function InfiniteCanvasStudio({
   onSpawnFormatMatrix,
   onSplitBulkCopyToVariants,
   onUploadVariantMedia,
+  onClearVariantMediaSlot,
+  onResetVariantMediaSlot,
+  onUpdateVariantSlides,
+  onVariantTransformStart,
+  onVariantTransformEnd,
+  onUpdateVariantTransform,
+  onResetVariantTransform,
+  onApplyVariantToStudio,
   onAddCompareFiles,
   onCreateVariantsFromImages,
   onApplyImagesToVariant,
@@ -405,7 +462,8 @@ export function InfiniteCanvasStudio({
   const exportBtnRef = useRef<HTMLDivElement | null>(null);
   const singleExportBtnRef = useRef<HTMLDivElement | null>(null);
   const multiExportBtnRef = useRef<HTMLDivElement | null>(null);
-  const zoomMenuRef = useRef<HTMLDivElement | null>(null);
+  const zoomBtnRef = useRef<HTMLButtonElement | null>(null);
+  const shortcutsBtnRef = useRef<HTMLButtonElement | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const dragDepthRef = useRef(0);
   const animTimerRef = useRef<number | null>(null);
@@ -453,6 +511,202 @@ export function InfiniteCanvasStudio({
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [recentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommandIds());
   const [exporting, setExporting] = useState(false);
+
+  // Interactive Tutorial & disappearing contextual micro-hints (isolated from Undo/Redo history)
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourMinimized, setTourMinimized] = useState(false);
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [tourStepCompleted, setTourStepCompleted] = useState(false);
+  const [mediaUsed, setMediaUsed] = useState(() => hasUsedCustomMedia());
+  const [mediaHintDismissed, setMediaHintDismissed] = useState(() => isMediaHintDismissed());
+  const [inlineEdited, setInlineEdited] = useState(() => hasUsedInlineEdit());
+  const [mediaActionTick, setMediaActionTick] = useState(0);
+  const [inlineEditTick, setInlineEditTick] = useState(0);
+  const tourOpenRef = useRef(tourOpen);
+  tourOpenRef.current = tourOpen;
+  const tourMinimizedRef = useRef(tourMinimized);
+  tourMinimizedRef.current = tourMinimized;
+  const tourStepIndexRef = useRef(tourStepIndex);
+  tourStepIndexRef.current = tourStepIndex;
+  const tourBaselineRef = useRef({
+    mediaTick: 0,
+    inlineTick: 0,
+    cameraTab: 'identity' as CameraTab,
+    panX: 0,
+    panY: 0,
+    zoom: 1,
+    theme: theme,
+    safeZones: showSafeZones,
+  });
+  const mediaSnapRef = useRef<string>('');
+  const mountTimeRef = useRef<number>(Date.now());
+  const tourAutoAdvanceTimerRef = useRef<number | null>(null);
+  const clearTourAutoAdvance = useCallback(() => {
+    if (tourAutoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(tourAutoAdvanceTimerRef.current);
+      tourAutoAdvanceTimerRef.current = null;
+    }
+  }, []);
+
+  // First-visit interactive tour auto-launch (~400ms settle delay)
+  useEffect(() => {
+    if (getTutorialStatus() !== null) return;
+    const t = window.setTimeout(() => {
+      setTourStepIndex(0);
+      setTourStepCompleted(false);
+      setTourMinimized(false);
+      setTourOpen(true);
+    }, 420);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  // Listen for inline double-click edits across all X mockup frames
+  useEffect(() => {
+    const onInlineEdit = () => {
+      markInlineEditUsed();
+      setInlineEdited(true);
+      setInlineEditTick((n) => n + 1);
+    };
+    window.addEventListener('xstage:inline-edit', onInlineEdit);
+    return () => window.removeEventListener('xstage:inline-edit', onInlineEdit);
+  }, []);
+
+  // Detect any custom image upload or paste (global media, post formats, or Compare overrides)
+  useEffect(() => {
+    const snap = JSON.stringify({
+      pfp: media.pfpUrl,
+      banner: media.bannerUrl,
+      post: media.postImageUrl,
+      slides: postState.carouselSlides.map((s) => s.url),
+      single: postState.singleMedia.url,
+      article: postState.article.coverUrl,
+      link: postState.linkCard.imageUrl,
+      quote: postState.quotePost.imageUrl,
+      compare: compareState.variants.map((v) => ({
+        a: v.overrides.avatarUrl,
+        b: v.overrides.bannerUrl,
+        p: v.overrides.postMediaUrls,
+        ac: v.overrides.articleCoverUrl,
+        li: v.overrides.linkImageUrl,
+      })),
+    });
+    if (!mediaSnapRef.current) {
+      mediaSnapRef.current = snap;
+      return;
+    }
+    if (snap !== mediaSnapRef.current) {
+      mediaSnapRef.current = snap;
+      // Ignore initial async IndexedDB/localStorage hydration during first settle window
+      if (Date.now() - mountTimeRef.current < 900) return;
+      markCustomMediaUsed();
+      setMediaUsed(true);
+      setMediaActionTick((n) => n + 1);
+    }
+  }, [
+    compareState.variants,
+    media.bannerUrl,
+    media.pfpUrl,
+    media.postImageUrl,
+    postState.article.coverUrl,
+    postState.carouselSlides,
+    postState.linkCard.imageUrl,
+    postState.quotePost.imageUrl,
+    postState.singleMedia.url,
+  ]);
+
+  // Snapshot baseline when entering each tour step
+  useEffect(() => {
+    if (!tourOpen || tourMinimized) return;
+    setTourStepCompleted(false);
+    tourBaselineRef.current = {
+      mediaTick: mediaActionTick,
+      inlineTick: inlineEditTick,
+      cameraTab: activeCameraTabRef.current,
+      panX: cameraRef.current.panX,
+      panY: cameraRef.current.panY,
+      zoom: cameraRef.current.zoom,
+      theme,
+      safeZones: showSafeZones,
+    };
+    // Smoothly frame Identity / Profile when demonstrating themes & safe zones
+    if (tourStepIndex === 2 && activeCameraTabRef.current !== 'identity') {
+      const t = window.setTimeout(() => fitSection('identity', true), 60);
+      return () => window.clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourOpen, tourMinimized, tourStepIndex]);
+
+  // Clean up pending auto-advance timer
+  useEffect(() => {
+    return () => {
+      if (tourAutoAdvanceTimerRef.current !== null) {
+        window.clearTimeout(tourAutoAdvanceTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Live interactive completion detection for the active tour step
+  useEffect(() => {
+    if (!tourOpen || tourMinimized || tourStepCompleted) return;
+    const base = tourBaselineRef.current;
+    let done = false;
+
+    if (tourStepIndex === 0) {
+      done = mediaActionTick > base.mediaTick;
+    } else if (tourStepIndex === 1) {
+      const moved =
+        Math.hypot(camera.panX - base.panX, camera.panY - base.panY) > 36 ||
+        Math.abs(camera.zoom - base.zoom) > 0.08;
+      done = activeCameraTab !== base.cameraTab || moved;
+    } else if (tourStepIndex === 2) {
+      done =
+        theme !== base.theme ||
+        showSafeZones !== base.safeZones ||
+        inlineEditTick > base.inlineTick;
+    } else if (tourStepIndex === 3) {
+      done =
+        activeCameraTab === 'compare' ||
+        openPopover === 'compare' ||
+        selectedVariantIds.length > 0;
+    } else if (tourStepIndex === 4) {
+      done = commandPaletteOpen || exportMenuOpen;
+    }
+
+    if (!done) return;
+    setTourStepCompleted(true);
+
+    if (tourAutoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(tourAutoAdvanceTimerRef.current);
+    }
+    tourAutoAdvanceTimerRef.current = window.setTimeout(() => {
+      tourAutoAdvanceTimerRef.current = null;
+      if (!tourOpenRef.current || tourMinimizedRef.current) return;
+      if (tourStepIndexRef.current < STUDIO_TOUR_STEPS.length - 1) {
+        setTourStepIndex((idx) => Math.min(STUDIO_TOUR_STEPS.length - 1, idx + 1));
+      } else {
+        setTutorialStatus('completed');
+        setTourOpen(false);
+        setTourMinimized(false);
+      }
+    }, tourStepIndex === STUDIO_TOUR_STEPS.length - 1 ? 950 : 750);
+  }, [
+    activeCameraTab,
+    camera.panX,
+    camera.panY,
+    camera.zoom,
+    commandPaletteOpen,
+    exportMenuOpen,
+    inlineEditTick,
+    mediaActionTick,
+    openPopover,
+    selectedVariantIds.length,
+    showSafeZones,
+    theme,
+    tourMinimized,
+    tourOpen,
+    tourStepCompleted,
+    tourStepIndex,
+  ]);
 
   // Optional Google Drive session state (feature-flagged off internally)
   const [driveConnected, setDriveConnected] = useState(() =>
@@ -784,7 +1038,7 @@ export function InfiniteCanvasStudio({
         return;
       }
 
-      // Layered Escape priority: Palette -> Drive modal -> Popovers/menus -> Inline input blur -> Clear selection
+      // Layered Escape priority: Palette -> Drive modal -> Popovers/menus -> Active Tour -> Inline input blur -> Clear selection
       if (e.key === 'Escape') {
         if (paletteOpenRef.current) {
           e.preventDefault();
@@ -811,6 +1065,13 @@ export function InfiniteCanvasStudio({
           setShortcutsOpen(false);
           return;
         }
+        if (tourOpenRef.current && !tourMinimizedRef.current && !typing) {
+          e.preventDefault();
+          setTutorialStatus('skipped');
+          setTourOpen(false);
+          setTourMinimized(false);
+          return;
+        }
         if (typing && e.target instanceof HTMLElement) {
           e.target.blur();
           return;
@@ -822,6 +1083,34 @@ export function InfiniteCanvasStudio({
 
       // Do not execute canvas shortcuts while palette is open
       if (paletteOpenRef.current) return;
+
+      // Tour arrow navigation when no input is focused and no frames/variants are selected
+      if (
+        tourOpenRef.current &&
+        !tourMinimizedRef.current &&
+        !typing &&
+        !hasMod &&
+        !e.altKey &&
+        selectedFrameIdsRef.current.length === 0 &&
+        selectedVariantIdsRef.current.length === 0
+      ) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (tourStepIndexRef.current < STUDIO_TOUR_STEPS.length - 1) {
+            setTourStepIndex((i) => Math.min(STUDIO_TOUR_STEPS.length - 1, i + 1));
+          } else {
+            setTutorialStatus('completed');
+            setTourOpen(false);
+            setTourMinimized(false);
+          }
+          return;
+        }
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setTourStepIndex((i) => Math.max(0, i - 1));
+          return;
+        }
+      }
 
       // Inside inputs/textareas/selects/contentEditable, keep native text shortcuts only
       if (typing) return;
@@ -991,12 +1280,21 @@ export function InfiniteCanvasStudio({
 
       // 1. Compare Board context
       if (inCompareContext) {
-        if (images.length === 1 && selVariants.length > 0) {
-          onApplyImagesToVariant(selVariants[0], images);
+        if (selVariants.length > 0 && (images.length === 1 || selVariants.length === 1)) {
+          onApplyImagesToVariant(selVariants, images);
+          const idx =
+            selVariants.length === 1
+              ? getVisibleCompareVariants(compareState).findIndex((v) => v.id === selVariants[0])
+              : -1;
           showPasteToast({
             images,
             assigned: 'compare',
-            message: 'Updated variant media',
+            message:
+              selVariants.length > 1
+                ? `Updated ${selVariants.length} variants`
+                : idx >= 0
+                ? `Updated #${String(idx + 1).padStart(2, '0')} media`
+                : 'Updated variant media',
           });
         } else {
           onCreateVariantsFromImages(images);
@@ -1048,6 +1346,7 @@ export function InfiniteCanvasStudio({
       if (warning) onNotify(warning);
     },
     [
+      compareState,
       onApplyImagesToVariant,
       onCreateVariantsFromImages,
       onNotify,
@@ -1136,8 +1435,8 @@ export function InfiniteCanvasStudio({
       return;
     }
     const selVariants = selectedVariantIdsRef.current;
-    if (res.images.length === 1 && selVariants.length > 0) {
-      onApplyImagesToVariant(selVariants[0], res.images);
+    if (selVariants.length > 0 && (res.images.length === 1 || selVariants.length === 1)) {
+      onApplyImagesToVariant(selVariants, res.images);
     } else {
       onCreateVariantsFromImages(res.images);
     }
@@ -1185,23 +1484,23 @@ export function InfiniteCanvasStudio({
       Array.from(e.dataTransfer?.types ?? []).includes('Files');
 
     const onDragEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (e.defaultPrevented || !hasFiles(e)) return;
       e.preventDefault();
       dragDepthRef.current += 1;
       setDragOverCanvas(true);
     };
     const onDragOver = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (e.defaultPrevented || !hasFiles(e)) return;
       e.preventDefault();
     };
     const onDragLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (e.defaultPrevented || !hasFiles(e)) return;
       e.preventDefault();
       dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
       if (dragDepthRef.current === 0) setDragOverCanvas(false);
     };
     const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
+      if (e.defaultPrevented || !hasFiles(e)) return;
       e.preventDefault();
       dragDepthRef.current = 0;
       setDragOverCanvas(false);
@@ -1228,42 +1527,25 @@ export function InfiniteCanvasStudio({
     };
   }, [onAddCarouselFiles, smartImportImage]);
 
-  // Close menus on outside click
+  // Close dock popover on outside click (portaled menus handle their own dismissal)
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (exportMenuOpen && exportBtnRef.current && !exportBtnRef.current.contains(target)) {
-        setExportMenuOpen(false);
-      }
-      if (
-        singleExportMenuOpen &&
-        singleExportBtnRef.current &&
-        !singleExportBtnRef.current.contains(target)
-      ) {
-        setSingleExportMenuOpen(false);
-      }
-      if (
-        multiExportMenuOpen &&
-        multiExportBtnRef.current &&
-        !multiExportBtnRef.current.contains(target)
-      ) {
-        setMultiExportMenuOpen(false);
-      }
-      if (zoomMenuOpen && zoomMenuRef.current && !zoomMenuRef.current.contains(target)) {
-        setZoomMenuOpen(false);
-      }
       if (
         openPopover &&
         dockRef.current &&
         !dockRef.current.contains(target) &&
-        !(target instanceof HTMLElement && target.closest('[role="dialog"]'))
+        !(
+          target instanceof HTMLElement &&
+          (target.closest('[role="dialog"]') || target.closest('[data-portal-menu="true"]'))
+        )
       ) {
         setOpenPopover(null);
       }
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [exportMenuOpen, singleExportMenuOpen, multiExportMenuOpen, zoomMenuOpen, openPopover]);
+  }, [openPopover]);
 
   // Canvas Background Pointer Handlers (Panning)
   const handActive = tool === 'hand' || spaceDown;
@@ -1893,27 +2175,60 @@ export function InfiniteCanvasStudio({
   const handleDownloadCroppedAssets = async () => {
     setExporting(true);
     try {
+      const singleVariant =
+        selectedVariantIds.length === 1
+          ? compareState.variants.find((v) => v.id === selectedVariantIds[0])
+          : undefined;
+      const srcPfpUrl = singleVariant
+        ? singleVariant.overrides.avatarUrl !== undefined
+          ? singleVariant.overrides.avatarUrl
+          : effectiveMedia.pfpUrl
+        : effectiveMedia.pfpUrl;
+      const srcBannerUrl = singleVariant
+        ? singleVariant.overrides.bannerUrl !== undefined
+          ? singleVariant.overrides.bannerUrl
+          : effectiveMedia.bannerUrl
+        : effectiveMedia.bannerUrl;
+      const pfpT = singleVariant
+        ? resolveVariantMediaTransform(singleVariant.overrides, 'avatar', effectiveMedia)
+        : {
+            zoom: effectiveMedia.pfpZoom,
+            panX: effectiveMedia.pfpPanX,
+            panY: effectiveMedia.pfpPanY,
+          };
+      const bannerT = singleVariant
+        ? resolveVariantMediaTransform(singleVariant.overrides, 'banner', effectiveMedia)
+        : {
+            zoom: effectiveMedia.bannerZoom,
+            panX: effectiveMedia.bannerPanX,
+            panY: effectiveMedia.bannerPanY,
+          };
+
       const pfpPng = await renderCroppedAssetPng(
-        effectiveMedia.pfpUrl,
+        srcPfpUrl,
         400,
         400,
-        effectiveMedia.pfpZoom,
-        effectiveMedia.pfpPanX,
-        effectiveMedia.pfpPanY
+        pfpT.zoom,
+        pfpT.panX,
+        pfpT.panY
       );
       downloadDataUrl(pfpPng, 'xstage-avatar-400x400.png');
       const bannerPng = await renderCroppedAssetPng(
-        effectiveMedia.bannerUrl,
+        srcBannerUrl,
         1500,
         500,
-        effectiveMedia.bannerZoom,
-        effectiveMedia.bannerPanX,
-        effectiveMedia.bannerPanY
+        bannerT.zoom,
+        bannerT.panX,
+        bannerT.panY
       );
       window.setTimeout(() => {
         downloadDataUrl(bannerPng, 'xstage-banner-1500x500.png');
       }, 180);
-      onNotify('Downloaded 400×400 & 1500×500 PNGs');
+      onNotify(
+        singleVariant
+          ? `Downloaded ${singleVariant.label} 400×400 & 1500×500 PNGs`
+          : 'Downloaded 400×400 & 1500×500 PNGs'
+      );
     } catch {
       onNotify('Could not crop assets');
     } finally {
@@ -2138,6 +2453,86 @@ export function InfiniteCanvasStudio({
     fitFrame(target, true);
   };
 
+  // Always read latest export & paste closures from a ref so memoized commands never go stale
+  const actionsRef = useRef({
+    handleSmartPaste,
+    handleExportFrame,
+    handleCopyFrame,
+    handleExportSelectedCombined,
+    handleCopySelectedCombined,
+    handleExportSelectedSeparate,
+    handleExportVariantsRow,
+    handleExportSectionBoard,
+    handleDownloadCroppedAssets,
+    handleBatchPasteToCompare,
+    handleExportSingleVariant,
+    handleSaveVariantsToDrive,
+  });
+  actionsRef.current = {
+    handleSmartPaste,
+    handleExportFrame,
+    handleCopyFrame,
+    handleExportSelectedCombined,
+    handleCopySelectedCombined,
+    handleExportSelectedSeparate,
+    handleExportVariantsRow,
+    handleExportSectionBoard,
+    handleDownloadCroppedAssets,
+    handleBatchPasteToCompare,
+    handleExportSingleVariant,
+    handleSaveVariantsToDrive,
+  };
+
+  // Stabilized CompareBoardSection callbacks so React.memo skips untouched cards at 20+ cards
+  const handleSelectCompareVariant = useCallback((variantId: string, additive: boolean) => {
+    setSelectedFrameIds([]);
+    setSelectedVariantIds((prev) => {
+      if (!additive) return [variantId];
+      return prev.includes(variantId)
+        ? prev.filter((id) => id !== variantId)
+        : [...prev, variantId];
+    });
+  }, []);
+
+  const handleDeleteCompareVariantStable = useCallback(
+    (id: string) => {
+      setSelectedVariantIds((prev) => prev.filter((x) => x !== id));
+      onDeleteCompareVariant(id);
+    },
+    [onDeleteCompareVariant]
+  );
+
+  const handlePasteToCompareStable = useCallback(() => {
+    void actionsRef.current.handleBatchPasteToCompare();
+  }, []);
+
+  const handleExportSingleVariantStable = useCallback((v: CompareVariant) => {
+    void actionsRef.current.handleExportSingleVariant(v);
+  }, []);
+
+  const handleExportVariantsRowStable = useCallback((list: CompareVariant[], lbl: string) => {
+    void actionsRef.current.handleExportVariantsRow(list, lbl);
+  }, []);
+
+  const handleSaveVariantsToDriveStable = useCallback((list: CompareVariant[], lbl: string) => {
+    actionsRef.current.handleSaveVariantsToDrive(list, lbl);
+  }, []);
+
+  const handleOpenBulkCopyStable = useCallback(() => {
+    setOpenPopover('compare');
+  }, []);
+
+  const selectedCompareVariants = useMemo(() => {
+    if (selectedVariantIds.length === 0) return [];
+    const visible = getVisibleCompareVariants(compareState);
+    const out: { variant: CompareVariant; index: number }[] = [];
+    for (const id of selectedVariantIds) {
+      const index = visible.findIndex((v) => v.id === id);
+      if (index >= 0) out.push({ variant: visible[index], index });
+    }
+    return out;
+  }, [compareState, selectedVariantIds]);
+
   // Single Source of Truth: Unified Studio Command & Shortcut Registry
   const cycleVerifiedBadge = useCallback(() => {
     const order = ['none', 'blue', 'gold', 'grey'] as const;
@@ -2196,7 +2591,7 @@ export function InfiniteCanvasStudio({
         displayKeys: isMac ? ['⌘', 'V'] : ['Ctrl', 'V'],
         preventDefault: false,
         showInPopover: true,
-        run: () => void handleSmartPaste(),
+        run: () => void actionsRef.current.handleSmartPaste(),
       },
       {
         id: 'toggle-palette',
@@ -2420,6 +2815,7 @@ export function InfiniteCanvasStudio({
         category: 'View',
         aliases: ['glass', 'ios', 'mobile bar', 'overlay'],
         bindings: [{ key: 'g', shift: true }],
+        showInPopover: true,
         status: postState.liquidGlassEnabled ? 'On' : 'Off',
         run: () => onPostChange({ liquidGlassEnabled: !postState.liquidGlassEnabled }),
       },
@@ -2705,9 +3101,9 @@ export function InfiniteCanvasStudio({
         bindings: [{ key: 'e', mod: true }],
         showInPopover: true,
         run: () => {
-          if (selCount > 1) void handleExportSelectedCombined('canvas');
-          else if (singleId) void handleExportFrame(singleId);
-          else void handleExportSectionBoard();
+          if (selCount > 1) void actionsRef.current.handleExportSelectedCombined('canvas');
+          else if (singleId) void actionsRef.current.handleExportFrame(singleId);
+          else void actionsRef.current.handleExportSectionBoard();
         },
       },
       {
@@ -2719,8 +3115,8 @@ export function InfiniteCanvasStudio({
         showInPopover: true,
         disabled: selCount === 0,
         run: () => {
-          if (selCount > 1) void handleCopySelectedCombined();
-          else if (singleId) void handleCopyFrame(singleId);
+          if (selCount > 1) void actionsRef.current.handleCopySelectedCombined();
+          else if (singleId) void actionsRef.current.handleCopyFrame(singleId);
         },
       },
       {
@@ -2729,7 +3125,7 @@ export function InfiniteCanvasStudio({
         category: 'Export',
         aliases: ['combined row', 'strip', 'side by side'],
         disabled: selCount < 2,
-        run: () => void handleExportSelectedCombined('row'),
+        run: () => void actionsRef.current.handleExportSelectedCombined('row'),
       },
       {
         id: 'export-separate',
@@ -2737,21 +3133,21 @@ export function InfiniteCanvasStudio({
         category: 'Export',
         aliases: ['batch', 'multiple files'],
         disabled: selCount < 2,
-        run: () => void handleExportSelectedSeparate(),
+        run: () => void actionsRef.current.handleExportSelectedSeparate(),
       },
       {
         id: 'export-section',
         label: 'Export Full Section Board',
         category: 'Export',
         aliases: ['board png', 'section'],
-        run: () => void handleExportSectionBoard(),
+        run: () => void actionsRef.current.handleExportSectionBoard(),
       },
       {
         id: 'export-cropped-assets',
         label: 'Export 400×400 & 1500×500',
         category: 'Export',
         aliases: ['avatar', 'banner', 'x ready', 'crop'],
-        run: () => void handleDownloadCroppedAssets(),
+        run: () => void actionsRef.current.handleDownloadCroppedAssets(),
       },
       {
         id: 'export-compare-visible',
@@ -2759,7 +3155,7 @@ export function InfiniteCanvasStudio({
         category: 'Export',
         aliases: ['compare png', 'variants'],
         disabled: visibleCompare.length === 0,
-        run: () => void handleExportVariantsRow(visibleCompare, 'visible'),
+        run: () => void actionsRef.current.handleExportVariantsRow(visibleCompare, 'visible'),
       },
       {
         id: 'export-compare-shortlist',
@@ -2767,7 +3163,7 @@ export function InfiniteCanvasStudio({
         category: 'Export',
         aliases: ['shortlist png'],
         disabled: shortlistCompare.length === 0,
-        run: () => void handleExportVariantsRow(shortlistCompare, 'shortlist'),
+        run: () => void actionsRef.current.handleExportVariantsRow(shortlistCompare, 'shortlist'),
       },
       {
         id: 'export-compare-winners',
@@ -2775,7 +3171,7 @@ export function InfiniteCanvasStudio({
         category: 'Export',
         aliases: ['winners png'],
         disabled: winnerCompare.length === 0,
-        run: () => void handleExportVariantsRow(winnerCompare, 'winners'),
+        run: () => void actionsRef.current.handleExportVariantsRow(winnerCompare, 'winners'),
       },
       ...([2, 3, 4] as const).map((sc) => ({
         id: `export-scale-${sc}x`,
@@ -2792,6 +3188,32 @@ export function InfiniteCanvasStudio({
         aliases: ['alpha', 'no background', 'transparent'],
         status: exportTransparent ? 'On' : 'Off',
         run: () => setExportTransparent((t) => !t),
+      },
+      {
+        id: 'start-tutorial',
+        label: 'Start Interactive Tutorial',
+        category: 'View',
+        aliases: ['guide', 'help', 'onboarding', 'walkthrough', 'tour', 'tutorial'],
+        run: () => {
+          setShortcutsOpen(false);
+          setTourStepIndex(0);
+          setTourStepCompleted(false);
+          setTourMinimized(false);
+          setTourOpen(true);
+        },
+      },
+      {
+        id: 'reset-onboarding-tips',
+        label: 'Reset Tips',
+        category: 'View',
+        aliases: ['reset onboarding', 'reset hints', 'show tips', 'onboarding'],
+        run: () => {
+          resetAllOnboardingState();
+          setMediaUsed(false);
+          setMediaHintDismissed(false);
+          setInlineEdited(false);
+          onNotify('Onboarding tips reset');
+        },
       },
     ];
   }, [
@@ -2817,6 +3239,7 @@ export function InfiniteCanvasStudio({
     onGoHome,
     onIdentityChange,
     onLinkCardChange,
+    onNotify,
     onPostChange,
     onQuotePostChange,
     onRedo,
@@ -3045,17 +3468,19 @@ export function InfiniteCanvasStudio({
         backgroundPosition: `${bgPosX}px ${bgPosY}px`,
       }}
     >
-      {/* GPU-ACCELERATED INFINITE WORLD LAYER */}
-      <div
-        data-canvas-bg="true"
-        className="absolute left-0 top-0 origin-top-left will-change-transform"
-        style={{
-          transform: `translate3d(${safePanX}px, ${safePanY}px, 0) scale(${safeZoom})`,
-          transition: cameraAnimating
-            ? 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)'
-            : 'none',
-        }}
-      >
+      {/* LAYER 1: ISOLATED INFINITE CANVAS WORLD */}
+      <div className="relative z-0 isolate h-full w-full">
+        {/* GPU-ACCELERATED INFINITE WORLD LAYER */}
+        <div
+          data-canvas-bg="true"
+          className="absolute left-0 top-0 origin-top-left will-change-transform"
+          style={{
+            transform: `translate3d(${safePanX}px, ${safePanY}px, 0) scale(${safeZoom})`,
+            transition: cameraAnimating
+              ? 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)'
+              : 'none',
+          }}
+        >
         {/* 3 FIGMA SECTION PLATES */}
         {CANVAS_SECTIONS.map((section) => {
           const b = sectionBoundsMap[section.id];
@@ -3102,28 +3527,31 @@ export function InfiniteCanvasStudio({
           postState={postState}
           selectedVariantIds={selectedVariantIds}
           exportSurfaceRefs={compareExportSurfaceRefs}
-          onSelectVariant={(variantId, additive) => {
-            setSelectedFrameIds([]);
-            setSelectedVariantIds((prev) => {
-              if (!additive) return [variantId];
-              return prev.includes(variantId)
-                ? prev.filter((id) => id !== variantId)
-                : [...prev, variantId];
-            });
-          }}
+          onSelectVariant={handleSelectCompareVariant}
           onUpdateConfig={onUpdateCompareConfig}
           onAddVariant={onAddCompareVariant}
+          onAddCompareFiles={onAddCompareFiles}
+          onSpawnThemeMatrix={onSpawnThemeMatrix}
+          onSpawnFormatMatrix={onSpawnFormatMatrix}
+          onOpenBulkCopy={handleOpenBulkCopyStable}
           onUpdateVariant={onUpdateCompareVariant}
           onDuplicateVariant={onDuplicateCompareVariant}
-          onDeleteVariant={(id) => {
-            setSelectedVariantIds((prev) => prev.filter((x) => x !== id));
-            onDeleteCompareVariant(id);
-          }}
+          onDeleteVariant={handleDeleteCompareVariantStable}
           onUploadVariantMedia={onUploadVariantMedia}
-          onPasteToCompare={() => void handleBatchPasteToCompare()}
-          onExportSingleVariant={(v) => void handleExportSingleVariant(v)}
-          onExportVariantsRow={(list, lbl) => void handleExportVariantsRow(list, lbl)}
-          onSaveVariantsToDrive={handleSaveVariantsToDrive}
+          onApplyImagesToVariant={onApplyImagesToVariant}
+          onClearVariantMediaSlot={onClearVariantMediaSlot}
+          onResetVariantMediaSlot={onResetVariantMediaSlot}
+          onUpdateVariantSlides={onUpdateVariantSlides}
+          onVariantTransformStart={onVariantTransformStart}
+          onVariantTransformEnd={onVariantTransformEnd}
+          onUpdateVariantTransform={onUpdateVariantTransform}
+          onResetVariantTransform={onResetVariantTransform}
+          onApplyVariantToStudio={onApplyVariantToStudio}
+          onNotify={onNotify}
+          onPasteToCompare={handlePasteToCompareStable}
+          onExportSingleVariant={handleExportSingleVariantStable}
+          onExportVariantsRow={handleExportVariantsRowStable}
+          onSaveVariantsToDrive={handleSaveVariantsToDriveStable}
         />
 
         {/* 12 DRAGGABLE ARTBOARD FRAMES (strict outer shell vs pure .export-surface separation) */}
@@ -3178,22 +3606,34 @@ export function InfiniteCanvasStudio({
                 <span className="truncate">
                   {frame.title} · {frame.width}×{h}
                 </span>
-                {frameThemeOverrides[frame.id] && (
-                  <span className="capitalize text-[#A1A1AA]">
-                    {frameThemeOverrides[frame.id]}
-                  </span>
-                )}
+                <div className="flex shrink-0 items-center gap-2">
+                  {!inlineEdited &&
+                    frame.id !== 'who-to-follow' &&
+                    frame.id !== 'stress-test' && (
+                      <span
+                        data-export-ignore="true"
+                        className="rounded-[5px] border border-[#27272E] bg-[#141418]/95 px-1.5 py-[1px] font-sans text-[10px] font-medium text-[#A1A1AA] opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                      >
+                        Double-click to edit
+                      </span>
+                    )}
+                  {frameThemeOverrides[frame.id] && (
+                    <span className="capitalize text-[#A1A1AA]">
+                      {frameThemeOverrides[frame.id]}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Relative wrapper holds sibling selection ring overlay + isolated pure .export-surface */}
               <div className="relative">
-                {/* Selection / hover ring sibling overlay — NEVER wraps or contaminates .export-surface */}
+                {/* Concentric selection / hover ring sibling overlay — NEVER wraps or contaminates .export-surface */}
                 <div
                   data-export-ignore="true"
-                  className={`pointer-events-none absolute -inset-[2px] z-10 rounded-[16px] transition-opacity duration-150 ${
+                  className={`pointer-events-none absolute -inset-[3px] z-10 rounded-[17px] transition-all duration-150 ${
                     isSelected
-                      ? 'border-[1.5px] border-[#3B82F6] opacity-100 shadow-[0_0_0_2px_rgba(14,14,17,0.85)]'
-                      : 'border border-[#2A2A32] opacity-0 group-hover:opacity-100'
+                      ? 'opacity-100 ring-[1.5px] ring-[#3B82F6] shadow-[0_0_0_4px_rgba(59,130,246,0.12)]'
+                      : 'opacity-0 ring-1 ring-[#2A2A32] group-hover:opacity-100'
                   }`}
                 />
 
@@ -3227,6 +3667,7 @@ export function InfiniteCanvasStudio({
             }}
           />
         )}
+        </div>
       </div>
 
       {/* MARQUEE / LASSO BOX SELECTION (screen-space overlay) */}
@@ -3324,52 +3765,60 @@ export function InfiniteCanvasStudio({
               <ChevronDown className="h-3 w-3 opacity-80" strokeWidth={1.75} />
             </button>
 
-            {singleExportMenuOpen && (
-              <div className="absolute right-0 top-[calc(100%+8px)] w-[228px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => {
-                    setSingleExportMenuOpen(false);
-                    void handleExportFrame(singleSelectedId);
-                  }}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span>Download PNG ({exportScale}x)</span>
-                </button>
-                {GOOGLE_DRIVE_EXPORT_ENABLED && (
-                  <>
-                    <div className="my-1 h-px bg-[#1C1C21]" />
-                    <button
-                      type="button"
-                      disabled={exporting}
-                      title="Uploads directly from your browser to your Drive"
-                      onClick={() => void executeDriveAction({ type: 'single', frameId: singleSelectedId })}
-                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                    >
-                      <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span>Save to Google Drive</span>
-                    </button>
-                    {driveConnected && (
-                      <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
-                        <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                          Drive connected
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleDisconnectDrive}
-                          className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
-                        >
-                          Disconnect
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
+            <AnchoredPortalMenu
+              open={singleExportMenuOpen}
+              anchorRef={singleExportBtnRef}
+              onClose={() => setSingleExportMenuOpen(false)}
+              align="end"
+              side="bottom"
+              offset={8}
+              zIndexClass="z-[115]"
+              ariaLabel="Single frame export options"
+              className="w-[228px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-xl"
+            >
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => {
+                  setSingleExportMenuOpen(false);
+                  void handleExportFrame(singleSelectedId);
+                }}
+                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <span>Download PNG ({exportScale}x)</span>
+              </button>
+              {GOOGLE_DRIVE_EXPORT_ENABLED && (
+                <>
+                  <div className="my-1 h-px bg-[#1C1C21]" />
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    title="Uploads directly from your browser to your Drive"
+                    onClick={() => void executeDriveAction({ type: 'single', frameId: singleSelectedId })}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                  >
+                    <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span>Save to Google Drive</span>
+                  </button>
+                  {driveConnected && (
+                    <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                      <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        Drive connected
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleDisconnectDrive}
+                        className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                      >
+                        Disconnect
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </AnchoredPortalMenu>
           </div>
         </div>
       )}
@@ -3457,347 +3906,44 @@ export function InfiniteCanvasStudio({
               <ChevronDown className="h-3 w-3 opacity-70" strokeWidth={1.75} />
             </button>
 
-            {multiExportMenuOpen && (
-              <div className="absolute right-0 top-[calc(100%+8px)] w-[252px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => handleExportSelectedCombined('canvas')}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span className="truncate">Combined PNG (Canvas Layout)</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={() => handleExportSelectedCombined('row')}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span className="truncate">Combined PNG (Clean Row)</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={exporting}
-                  onClick={handleExportSelectedSeparate}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
-                </button>
-                {GOOGLE_DRIVE_EXPORT_ENABLED && (
-                  <>
-                    <div className="my-1 h-px bg-[#1C1C21]" />
-                    <div className="px-2.5 pb-0.5 pt-1">
-                      <span className="xs-mono-tech text-[10px] text-[#71717A]">
-                        Google Drive
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={exporting}
-                      title="Uploads directly from your browser to your Drive"
-                      onClick={() =>
-                        void executeDriveAction({ type: 'multi-combined', layout: 'canvas' })
-                      }
-                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                    >
-                      <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">Save to Google Drive</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={exporting}
-                      title="Uploads directly from your browser to your Drive"
-                      onClick={() =>
-                        void executeDriveAction({ type: 'multi-combined', layout: 'row' })
-                      }
-                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                    >
-                      <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                      <span className="truncate">Clean Row to Drive</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={exporting}
-                      title="Uploads directly from your browser to your Drive"
-                      onClick={() => void executeDriveAction({ type: 'multi-separate' })}
-                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                    >
-                      <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                      <span className="truncate">Separate PNGs to Drive</span>
-                    </button>
-                    {driveConnected && (
-                      <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
-                        <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                          Drive connected
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleDisconnectDrive}
-                          className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
-                        >
-                          Disconnect
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* HUD 1: TOP-LEFT FLOATING PILL */}
-      <div
-        data-canvas-hud="true"
-        className="fixed left-3 top-3 z-40 flex h-10 items-center gap-2 rounded-xl border border-[#222227] bg-[#111114]/90 px-2.5 shadow-2xl backdrop-blur-md sm:left-4 sm:top-4"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          onClick={onGoHome}
-          title="Back to landing page"
-          className="inline-flex shrink-0 items-center gap-2 rounded-[8px] px-1 py-0.5 transition-opacity hover:opacity-80"
-        >
-          <span className="flex h-5 w-5 items-center justify-center rounded-[5px] bg-[#FAFAFA] text-[#09090B]">
-            <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" aria-hidden="true">
-              <path
-                d="M4 4 L20 20 M20 4 L4 20"
-                stroke="currentColor"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-              />
-            </svg>
-          </span>
-          <span className="xs-ui-label text-[#FAFAFA] whitespace-nowrap">XStage</span>
-        </button>
-
-        <span className="h-4 w-px bg-[#222227]" aria-hidden="true" />
-
-        <div className="hidden items-center gap-0.5 md:flex">
-          {(
-            [
-              { id: 'all', label: 'All', cmdId: 'fit-all' },
-              { id: 'identity', label: 'Identity', cmdId: 'jump-identity' },
-              { id: 'feed', label: 'Feed', cmdId: 'jump-feed' },
-              { id: 'posts', label: '2026 Posts', cmdId: 'jump-posts' },
-              { id: 'compare', label: 'Compare', cmdId: 'jump-compare' },
-            ] as const
-          ).map((tab) => {
-            const active = activeCameraTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                title={getCommandTooltip(tab.label, commandMap[tab.cmdId], isMac)}
-                onClick={() => {
-                  if (tab.id === 'all') fitAll(true);
-                  else fitSection(tab.id, true);
-                }}
-                className={`xs-ui-caption whitespace-nowrap rounded-[7px] px-2.5 py-1 font-medium transition-colors duration-150 ${
-                  active
-                    ? 'bg-[#222227] text-[#FAFAFA]'
-                    : 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* HUD 2: TOP-RIGHT FLOATING PILL */}
-      <div
-        data-canvas-hud="true"
-        className="fixed right-3 top-3 z-40 flex h-10 items-center gap-1.5 rounded-xl border border-[#222227] bg-[#111114]/90 px-2 shadow-2xl backdrop-blur-md sm:right-4 sm:top-4"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="hidden sm:block">
-          <SegmentedControl<XTheme>
-            size="xs"
-            ariaLabel="Global X mockup theme"
-            value={theme}
-            onChange={onThemeChange}
-            options={[
-              { value: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-              { value: 'dim', label: 'Dim', icon: <Sunset className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-              { value: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-            ]}
-          />
-        </div>
-        <div className="sm:hidden">
-          <SegmentedControl<XTheme>
-            size="xs"
-            iconOnly
-            ariaLabel="Global X mockup theme"
-            value={theme}
-            onChange={onThemeChange}
-            options={[
-              { value: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-              { value: 'dim', label: 'Dim', icon: <Sunset className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-              { value: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-            ]}
-          />
-        </div>
-
-        <button
-          type="button"
-          data-export-ignore="true"
-          onClick={() => setCommandPaletteOpen(true)}
-          title={getCommandTooltip('Command Palette', commandMap['toggle-palette'], isMac)}
-          aria-label="Open Command Palette"
-          className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-[#24242A] bg-[#16161B] px-2 text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
-        >
-          <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
-          <span className="hidden items-center gap-0.5 sm:inline-flex">
-            {formatBindingParts({ key: 'k', mod: true }, isMac).map((part) => (
-              <kbd
-                key={part}
-                className="font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
-              >
-                {part}
-              </kbd>
-            ))}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleSafeZones}
-          title={getCommandTooltip('Toggle safe zones', commandMap['toggle-safe-zones'], isMac)}
-          className={`xs-ui-caption inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[8px] border px-2 font-medium transition-colors ${
-            showSafeZones
-              ? 'border-[#3F3F46] bg-[#222227] text-[#FAFAFA]'
-              : 'border-transparent text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
-          }`}
-        >
-          <Scan className="h-3.5 w-3.5" strokeWidth={1.5} />
-          <span className="hidden lg:inline">Safe zones</span>
-        </button>
-
-        <div ref={exportBtnRef} className="relative">
-          <button
-            type="button"
-            disabled={exporting}
-            title={getCommandTooltip('Export', commandMap['export-menu'], isMac)}
-            onClick={() => setExportMenuOpen((o) => !o)}
-            className="xs-ui-caption inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-[8px] bg-[#FAFAFA] px-2.5 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>{exporting ? 'Exporting…' : 'Export'}</span>
-            <ChevronDown className="h-3 w-3 opacity-70" strokeWidth={1.75} />
-          </button>
-
-          {exportMenuOpen && (
-            <div className="absolute right-0 top-[calc(100%+8px)] w-[276px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 p-1.5 shadow-2xl backdrop-blur-md">
-              {/* Scale & Backdrop settings */}
-              <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-                <span className="xs-ui-caption text-[#A1A1AA]">Scale</span>
-                <SegmentedControl<'2' | '3' | '4'>
-                  size="xs"
-                  ariaLabel="Export resolution scale"
-                  value={String(exportScale) as '2' | '3' | '4'}
-                  onChange={(v) => setExportScale(Number(v) as ExportScale)}
-                  options={[
-                    { value: '2', label: '2x' },
-                    { value: '3', label: '3x' },
-                    { value: '4', label: '4x' },
-                  ]}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setExportTransparent((t) => !t)}
-                className="xs-ui-caption flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
-              >
-                <span>Transparent background</span>
-                <span
-                  className={`inline-flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
-                    exportTransparent
-                      ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
-                      : 'border-[#3F3F46] bg-transparent'
-                  }`}
-                >
-                  {exportTransparent && <Check className="h-3 w-3" strokeWidth={2.5} />}
-                </span>
-              </button>
-
-              <div className="my-1 h-px bg-[#1C1C21]" />
-
-              {selectedFrameIds.length > 1 ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={exporting}
-                    onClick={() => handleExportSelectedCombined('canvas')}
-                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                  >
-                    <Download className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" strokeWidth={1.75} />
-                    <span className="truncate">
-                      Export {selectedFrameIds.length} Selected ({exportScale}x PNG)
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exporting}
-                    onClick={() => handleExportSelectedCombined('row')}
-                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#E4E4E7] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                  >
-                    <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                    <span className="truncate">Combined Clean Row ({exportScale}x)</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exporting}
-                    onClick={handleExportSelectedSeparate}
-                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#E4E4E7] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                  >
-                    <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                    <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
-                  </button>
-                  <div className="my-1 h-px bg-[#1C1C21]" />
-                </>
-              ) : (
-                <button
-                  type="button"
-                  disabled={!singleSelectedId || exporting}
-                  onClick={() => singleSelectedId && handleExportFrame(singleSelectedId)}
-                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                >
-                  <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                  <span className="truncate">
-                    {singleSelectedMeta
-                      ? `Export Selected (${singleSelectedMeta.title})`
-                      : `Export Selected Frame (${exportScale}x)`}
-                  </span>
-                </button>
-              )}
-
+            <AnchoredPortalMenu
+              open={multiExportMenuOpen}
+              anchorRef={multiExportBtnRef}
+              onClose={() => setMultiExportMenuOpen(false)}
+              align="end"
+              side="bottom"
+              offset={8}
+              zIndexClass="z-[115]"
+              ariaLabel="Multi-select export options"
+              className="w-[252px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-xl"
+            >
               <button
                 type="button"
                 disabled={exporting}
-                onClick={handleExportSectionBoard}
+                onClick={() => handleExportSelectedCombined('canvas')}
                 className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
               >
                 <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                <span>Export Full Section Board ({exportScale}x)</span>
+                <span className="truncate">Combined PNG (Canvas Layout)</span>
               </button>
-              <div className="my-1 h-px bg-[#1C1C21]" />
               <button
                 type="button"
                 disabled={exporting}
-                onClick={handleDownloadCroppedAssets}
+                onClick={() => handleExportSelectedCombined('row')}
                 className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
               >
-                <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                <span>Download 400×400 &amp; 1500×500</span>
+                <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <span className="truncate">Combined PNG (Clean Row)</span>
               </button>
-
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={handleExportSelectedSeparate}
+                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+              >
+                <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
+              </button>
               {GOOGLE_DRIVE_EXPORT_ENABLED && (
                 <>
                   <div className="my-1 h-px bg-[#1C1C21]" />
@@ -3806,58 +3952,40 @@ export function InfiniteCanvasStudio({
                       Google Drive
                     </span>
                   </div>
-
                   <button
                     type="button"
                     disabled={exporting}
                     title="Uploads directly from your browser to your Drive"
-                    onClick={() => {
-                      if (selectedFrameIds.length > 1) {
-                        void executeDriveAction({ type: 'multi-combined', layout: 'canvas' });
-                      } else if (singleSelectedId) {
-                        void executeDriveAction({ type: 'single', frameId: singleSelectedId });
-                      } else {
-                        void executeDriveAction({ type: 'section-board' });
-                      }
-                    }}
-                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                    onClick={() =>
+                      void executeDriveAction({ type: 'multi-combined', layout: 'canvas' })
+                    }
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
                   >
                     <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      {selectedFrameIds.length > 1
-                        ? `Save ${selectedFrameIds.length} Selected to Drive`
-                        : singleSelectedMeta
-                        ? 'Save to Google Drive'
-                        : 'Save Board to Drive'}
-                    </span>
+                    <span className="truncate">Save to Google Drive</span>
                   </button>
-
-                  {selectedFrameIds.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={exporting}
-                      title="Uploads directly from your browser to your Drive"
-                      onClick={() => void executeDriveAction({ type: 'multi-separate' })}
-                      className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
-                    >
-                      <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                      <span className="truncate">
-                        Save {selectedFrameIds.length} Separate to Drive
-                      </span>
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     disabled={exporting}
                     title="Uploads directly from your browser to your Drive"
-                    onClick={() => void executeDriveAction({ type: 'cropped-assets' })}
+                    onClick={() =>
+                      void executeDriveAction({ type: 'multi-combined', layout: 'row' })
+                    }
                     className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
                   >
-                    <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
-                    <span className="truncate">Save 400×400 &amp; 1500×500 to Drive</span>
+                    <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                    <span className="truncate">Clean Row to Drive</span>
                   </button>
-
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    title="Uploads directly from your browser to your Drive"
+                    onClick={() => void executeDriveAction({ type: 'multi-separate' })}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                  >
+                    <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                    <span className="truncate">Separate PNGs to Drive</span>
+                  </button>
                   {driveConnected && (
                     <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
                       <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
@@ -3875,8 +4003,356 @@ export function InfiniteCanvasStudio({
                   )}
                 </>
               )}
+            </AnchoredPortalMenu>
+          </div>
+        </div>
+      )}
+
+      {/* HUD 1: TOP-LEFT FLOATING PILL */}
+      <div
+        data-canvas-hud="true"
+        data-tour-target="hud-top-left"
+        className="fixed left-3 top-3 z-40 flex h-10 items-center gap-2 rounded-xl border border-[#222227] bg-[#111114]/90 px-2 shadow-2xl backdrop-blur-md sm:left-4 sm:top-4"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onGoHome}
+          title="Back to landing page"
+          className="inline-flex h-7 shrink-0 items-center gap-2 rounded-[7px] px-1.5 transition-colors hover:bg-white/[0.06]"
+        >
+          <span className="flex h-5 w-5 items-center justify-center rounded-[5px] bg-[#FAFAFA] text-[#09090B]">
+            <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" aria-hidden="true">
+              <path
+                d="M4 4 L20 20 M20 4 L4 20"
+                stroke="currentColor"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+            </svg>
+          </span>
+          <span className="xs-ui-label whitespace-nowrap text-[#FAFAFA]">XStage</span>
+        </button>
+
+        <span className="h-4 w-px bg-[#222227]" aria-hidden="true" />
+
+        <div data-tour-target="camera-tabs" className="hidden items-center gap-0.5 md:flex">
+          {(
+            [
+              { id: 'all', label: 'All', cmdId: 'fit-all' },
+              { id: 'identity', label: 'Identity', cmdId: 'jump-identity' },
+              { id: 'feed', label: 'Feed', cmdId: 'jump-feed' },
+              { id: 'posts', label: '2026 Posts', cmdId: 'jump-posts' },
+              { id: 'compare', label: 'Compare', cmdId: 'jump-compare' },
+            ] as const
+          ).map((tab) => {
+            const active = activeCameraTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-tour-target={tab.id === 'compare' ? 'compare-tab' : undefined}
+                title={getCommandTooltip(tab.label, commandMap[tab.cmdId], isMac)}
+                onClick={() => {
+                  if (tab.id === 'all') fitAll(true);
+                  else fitSection(tab.id, true);
+                }}
+                className={`xs-ui-caption inline-flex h-7 items-center whitespace-nowrap rounded-[7px] px-2.5 font-medium transition-colors duration-150 ${
+                  active
+                    ? 'bg-white/[0.10] text-[#FAFAFA]'
+                    : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* HUD 2: TOP-RIGHT FLOATING PILL (zero boxes-inside-boxes) */}
+      <div
+        data-canvas-hud="true"
+        data-tour-target="hud-top-right"
+        className="fixed right-3 top-3 z-40 flex h-10 items-center gap-1.5 rounded-xl border border-[#222227] bg-[#111114]/90 px-1.5 shadow-2xl backdrop-blur-md sm:right-4 sm:top-4"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <div data-tour-target="theme-safe-zones" className="flex items-center gap-0.5">
+          <div className="hidden sm:block">
+            <SegmentedControl<XTheme>
+              size="xs"
+              bare
+              ariaLabel="Global X mockup theme"
+              value={theme}
+              onChange={onThemeChange}
+              options={[
+                { value: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+                { value: 'dim', label: 'Dim', icon: <Sunset className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+                { value: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+              ]}
+            />
+          </div>
+          <div className="sm:hidden">
+            <SegmentedControl<XTheme>
+              size="xs"
+              bare
+              iconOnly
+              ariaLabel="Global X mockup theme"
+              value={theme}
+              onChange={onThemeChange}
+              options={[
+                { value: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+                { value: 'dim', label: 'Dim', icon: <Sunset className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+                { value: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+              ]}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={onToggleSafeZones}
+            title={getCommandTooltip('Toggle safe zones', commandMap['toggle-safe-zones'], isMac)}
+            className={`xs-ui-caption inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2 font-medium transition-colors ${
+              showSafeZones
+                ? 'bg-white/[0.10] text-[#FAFAFA]'
+                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+            }`}
+          >
+            <Scan className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span className="hidden lg:inline">Safe zones</span>
+          </button>
+        </div>
+
+        <span className="mx-0.5 h-4 w-px bg-[#222227]" aria-hidden="true" />
+
+        <div data-tour-target="palette-export" className="flex items-center gap-1">
+          <button
+            type="button"
+            data-export-ignore="true"
+            onClick={() => setCommandPaletteOpen(true)}
+            title={getCommandTooltip('Command Palette', commandMap['toggle-palette'], isMac)}
+            aria-label="Open Command Palette"
+            className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-2 text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
+          >
+            <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span className="hidden items-center gap-0.5 sm:inline-flex">
+              {formatBindingParts({ key: 'k', mod: true }, isMac).map((part) => (
+                <kbd
+                  key={part}
+                  className="font-mono text-[10px] font-medium tabular-nums text-[#71717A]"
+                >
+                  {part}
+                </kbd>
+              ))}
+            </span>
+          </button>
+
+          <div ref={exportBtnRef} className="relative">
+            <button
+              type="button"
+              disabled={exporting}
+              title={getCommandTooltip('Export', commandMap['export-menu'], isMac)}
+              onClick={() => setExportMenuOpen((o) => !o)}
+              className="xs-ui-caption inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#FAFAFA] px-2.5 font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>{exporting ? 'Exporting…' : 'Export'}</span>
+              <ChevronDown className="h-3 w-3 opacity-70" strokeWidth={1.75} />
+            </button>
+
+          <AnchoredPortalMenu
+            open={exportMenuOpen}
+            anchorRef={exportBtnRef}
+            onClose={() => setExportMenuOpen(false)}
+            align="end"
+            side="bottom"
+            offset={8}
+            zIndexClass="z-[115]"
+            ariaLabel="Export options"
+            className="w-[276px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+          >
+            {/* Scale & Backdrop settings */}
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <span className="xs-ui-caption text-[#A1A1AA]">Scale</span>
+              <SegmentedControl<'2' | '3' | '4'>
+                size="xs"
+                ariaLabel="Export resolution scale"
+                value={String(exportScale) as '2' | '3' | '4'}
+                onChange={(v) => setExportScale(Number(v) as ExportScale)}
+                options={[
+                  { value: '2', label: '2x' },
+                  { value: '3', label: '3x' },
+                  { value: '4', label: '4x' },
+                ]}
+              />
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setExportTransparent((t) => !t)}
+              className="xs-ui-caption flex w-full items-center justify-between rounded-[8px] px-2 py-1.5 text-left text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+            >
+              <span>Transparent background</span>
+              <span
+                className={`inline-flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
+                  exportTransparent
+                    ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
+                    : 'border-[#3F3F46] bg-transparent'
+                }`}
+              >
+                {exportTransparent && <Check className="h-3 w-3" strokeWidth={2.5} />}
+              </span>
+            </button>
+
+            <div className="my-1 h-px bg-[#1C1C21]" />
+
+            {selectedFrameIds.length > 1 ? (
+              <>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => handleExportSelectedCombined('canvas')}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0 text-[#93C5FD]" strokeWidth={1.75} />
+                  <span className="truncate">
+                    Export {selectedFrameIds.length} Selected ({exportScale}x PNG)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={() => handleExportSelectedCombined('row')}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#E4E4E7] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Rows3 className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Combined Clean Row ({exportScale}x)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={exporting}
+                  onClick={handleExportSelectedSeparate}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#E4E4E7] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Separate PNGs ({selectedFrameIds.length} files)</span>
+                </button>
+                <div className="my-1 h-px bg-[#1C1C21]" />
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={!singleSelectedId || exporting}
+                onClick={() => singleSelectedId && handleExportFrame(singleSelectedId)}
+                className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <span className="truncate">
+                  {singleSelectedMeta
+                    ? `Export Selected (${singleSelectedMeta.title})`
+                    : `Export Selected Frame (${exportScale}x)`}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={handleExportSectionBoard}
+              className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+              <span>Export Full Section Board ({exportScale}x)</span>
+            </button>
+            <div className="my-1 h-px bg-[#1C1C21]" />
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={handleDownloadCroppedAssets}
+              className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+            >
+              <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+              <span>Download 400×400 &amp; 1500×500</span>
+            </button>
+
+            {GOOGLE_DRIVE_EXPORT_ENABLED && (
+              <>
+                <div className="my-1 h-px bg-[#1C1C21]" />
+                <div className="px-2.5 pb-0.5 pt-1">
+                  <span className="xs-mono-tech text-[10px] text-[#71717A]">
+                    Google Drive
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={exporting}
+                  title="Uploads directly from your browser to your Drive"
+                  onClick={() => {
+                    if (selectedFrameIds.length > 1) {
+                      void executeDriveAction({ type: 'multi-combined', layout: 'canvas' });
+                    } else if (singleSelectedId) {
+                      void executeDriveAction({ type: 'single', frameId: singleSelectedId });
+                    } else {
+                      void executeDriveAction({ type: 'section-board' });
+                    }
+                  }}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left font-medium text-[#FAFAFA] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <GoogleDriveIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {selectedFrameIds.length > 1
+                      ? `Save ${selectedFrameIds.length} Selected to Drive`
+                      : singleSelectedMeta
+                      ? 'Save to Google Drive'
+                      : 'Save Board to Drive'}
+                  </span>
+                </button>
+
+                {selectedFrameIds.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={exporting}
+                    title="Uploads directly from your browser to your Drive"
+                    onClick={() => void executeDriveAction({ type: 'multi-separate' })}
+                    className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                  >
+                    <Files className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                    <span className="truncate">
+                      Save {selectedFrameIds.length} Separate to Drive
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={exporting}
+                  title="Uploads directly from your browser to your Drive"
+                  onClick={() => void executeDriveAction({ type: 'cropped-assets' })}
+                  className="xs-ui-caption flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-left text-[#D4D4D8] transition-colors hover:bg-[#1C1C21] disabled:opacity-40"
+                >
+                  <FileImage className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <span className="truncate">Save 400×400 &amp; 1500×500 to Drive</span>
+                </button>
+
+                {driveConnected && (
+                  <div className="mt-1 flex items-center justify-between border-t border-[#1C1C21] px-2.5 pb-1 pt-1.5">
+                    <span className="xs-mono-tech inline-flex items-center gap-1.5 text-[10px] text-[#71717A]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      Drive connected
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectDrive}
+                      className="xs-ui-caption text-[11px] text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </AnchoredPortalMenu>
+          </div>
         </div>
       </div>
 
@@ -3934,11 +4410,22 @@ export function InfiniteCanvasStudio({
             onSpawnFormatMatrix={onSpawnFormatMatrix}
             onClearEliminatedVariants={onClearEliminatedVariants}
             onResetCompareBoard={onResetCompareBoard}
+            selectedCompareVariants={selectedCompareVariants}
+            onUploadVariantMedia={onUploadVariantMedia}
+            onApplyImagesToVariant={onApplyImagesToVariant}
+            onClearVariantMediaSlot={onClearVariantMediaSlot}
+            onResetVariantMediaSlot={onResetVariantMediaSlot}
+            onUpdateVariantSlides={onUpdateVariantSlides}
+            onVariantTransformStart={onVariantTransformStart}
+            onVariantTransformEnd={onVariantTransformEnd}
+            onUpdateVariantTransform={onUpdateVariantTransform}
+            onResetVariantTransform={onResetVariantTransform}
+            onNotify={onNotify}
           />
         )}
 
         <div
-          className="pointer-events-auto flex h-11 max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-2xl border border-[#222227] bg-[#111114]/90 px-1.5 shadow-2xl backdrop-blur-md sm:gap-1 sm:px-2"
+          className="pointer-events-auto flex h-11 max-w-[calc(100vw-16px)] items-center gap-0.5 overflow-x-auto rounded-xl border border-[#222227] bg-[#111114]/90 px-1.5 shadow-2xl backdrop-blur-md sm:gap-1"
           onPointerDown={(e) => e.stopPropagation()}
         >
           {/* Tool toggle: Select | Hand */}
@@ -3947,10 +4434,10 @@ export function InfiniteCanvasStudio({
             onClick={() => setTool('select')}
             title={getCommandTooltip('Select', commandMap['tool-select'], isMac)}
             aria-label="Select tool"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               tool === 'select' && !spaceDown
-                ? 'bg-[#222227] text-[#FAFAFA]'
-                : 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                ? 'bg-white/[0.10] text-[#FAFAFA]'
+                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
             }`}
           >
             <MousePointer2 className="h-4 w-4" strokeWidth={1.5} />
@@ -3960,10 +4447,10 @@ export function InfiniteCanvasStudio({
             onClick={() => setTool('hand')}
             title={getCommandTooltip('Hand tool', commandMap['tool-hand'], isMac)}
             aria-label="Hand tool"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               tool === 'hand' || spaceDown
-                ? 'bg-[#222227] text-[#FAFAFA]'
-                : 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                ? 'bg-white/[0.10] text-[#FAFAFA]'
+                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
             }`}
           >
             <Hand className="h-4 w-4" strokeWidth={1.5} />
@@ -3984,12 +4471,13 @@ export function InfiniteCanvasStudio({
               <button
                 key={item.id}
                 type="button"
+                data-tour-target={item.id === 'media' ? 'media-dock' : undefined}
                 title={getCommandTooltip(item.label, commandMap[item.cmdId], isMac)}
                 onClick={() => setOpenPopover((p) => (p === item.id ? null : item.id))}
-                className={`xs-ui-label inline-flex h-8 items-center whitespace-nowrap rounded-[10px] px-3 transition-colors ${
+                className={`xs-ui-label inline-flex h-8 items-center whitespace-nowrap rounded-lg px-3 transition-colors ${
                   active
                     ? 'bg-[#FAFAFA] text-[#09090B]'
-                    : 'text-[#E4E4E7] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                    : 'text-[#E4E4E7] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
                 }`}
               >
                 {item.label}
@@ -3999,12 +4487,13 @@ export function InfiniteCanvasStudio({
 
           <button
             type="button"
+            data-tour-target="compare-dock"
             title={getCommandTooltip('Compare', commandMap['panel-compare'], isMac)}
             onClick={() => setOpenPopover((p) => (p === 'compare' ? null : 'compare'))}
-            className={`xs-ui-label inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-3 transition-colors ${
+            className={`xs-ui-label inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 transition-colors ${
               openPopover === 'compare'
                 ? 'bg-[#FAFAFA] text-[#09090B]'
-                : 'text-[#E4E4E7] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                : 'text-[#E4E4E7] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
             }`}
           >
             <span>Compare</span>
@@ -4026,7 +4515,7 @@ export function InfiniteCanvasStudio({
                 commandMap['toggle-compare-ab'],
                 isMac
               )}
-              className="xs-mono-tech ml-0.5 inline-flex h-6 items-center rounded-[6px] border border-amber-500/30 bg-amber-500/15 px-1.5 text-amber-300"
+              className="xs-mono-tech ml-0.5 inline-flex h-7 items-center rounded-md bg-amber-500/15 px-2 text-amber-300"
             >
               B
             </button>
@@ -4045,9 +4534,9 @@ export function InfiniteCanvasStudio({
               isMac
             )}
             aria-label={canUndo && undoLabel ? `Undo ${undoLabel}` : 'Undo'}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               canUndo
-                ? 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                ? 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
                 : 'cursor-not-allowed text-[#A1A1AA] opacity-35'
             }`}
           >
@@ -4063,9 +4552,9 @@ export function InfiniteCanvasStudio({
               isMac
             )}
             aria-label={canRedo && redoLabel ? `Redo ${redoLabel}` : 'Redo'}
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
               canRedo
-                ? 'text-[#A1A1AA] hover:bg-[#1A1A20] hover:text-[#FAFAFA]'
+                ? 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
                 : 'cursor-not-allowed text-[#A1A1AA] opacity-35'
             }`}
           >
@@ -4080,7 +4569,7 @@ export function InfiniteCanvasStudio({
             onClick={handleTidyLayout}
             title={getCommandTooltip('Tidy layout', commandMap['tidy-layout'], isMac)}
             aria-label="Tidy layout"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[#A1A1AA] transition-colors hover:bg-[#1A1A20] hover:text-[#FAFAFA]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
           >
             <LayoutGrid className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -4092,7 +4581,7 @@ export function InfiniteCanvasStudio({
             }}
             title={getCommandTooltip('Reset defaults', commandMap['reset-all'], isMac)}
             aria-label="Reset defaults"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[#A1A1AA] transition-colors hover:bg-[#1A1A20] hover:text-[#FAFAFA]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
           >
             <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
@@ -4101,7 +4590,6 @@ export function InfiniteCanvasStudio({
 
       {/* HUD 4: BOTTOM-RIGHT FLOATING PILL (Zoom + Shortcuts) */}
       <div
-        ref={zoomMenuRef}
         data-canvas-hud="true"
         className="fixed bottom-3 right-3 z-40 hidden h-10 items-center gap-0.5 rounded-xl border border-[#222227] bg-[#111114]/90 px-1.5 shadow-2xl backdrop-blur-md md:flex sm:bottom-4 sm:right-4"
         onPointerDown={(e) => e.stopPropagation()}
@@ -4111,18 +4599,19 @@ export function InfiniteCanvasStudio({
           onClick={() => stepZoom(1 / 1.2)}
           title={getCommandTooltip('Zoom out', commandMap['zoom-out'], isMac)}
           aria-label="Zoom out"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
         >
-          <Minus className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <Minus className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>
 
         <button
+          ref={zoomBtnRef}
           type="button"
           onClick={() => {
             setZoomMenuOpen((o) => !o);
             setShortcutsOpen(false);
           }}
-          className="xs-mono-tech inline-flex h-7 min-w-[52px] items-center justify-center rounded-[7px] px-1.5 text-[#FAFAFA] transition-colors hover:bg-[#1C1C21]"
+          className="xs-mono-tech inline-flex h-7 min-w-[52px] items-center justify-center rounded-[7px] px-1.5 text-[#FAFAFA] transition-colors hover:bg-white/[0.06]"
         >
           {Math.round(camera.zoom * 100)}%
         </button>
@@ -4132,14 +4621,15 @@ export function InfiniteCanvasStudio({
           onClick={() => stepZoom(1.2)}
           title={getCommandTooltip('Zoom in', commandMap['zoom-in'], isMac)}
           aria-label="Zoom in"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
         >
-          <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+          <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>
 
         <span className="mx-0.5 h-4 w-px bg-[#222227]" aria-hidden="true" />
 
         <button
+          ref={shortcutsBtnRef}
           type="button"
           onClick={() => {
             setShortcutsOpen((o) => !o);
@@ -4149,119 +4639,209 @@ export function InfiniteCanvasStudio({
           aria-label="Keyboard shortcuts"
           className={`inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition-colors ${
             shortcutsOpen
-              ? 'bg-[#222227] text-[#FAFAFA]'
-              : 'text-[#A1A1AA] hover:bg-[#1C1C21] hover:text-[#FAFAFA]'
+              ? 'bg-white/[0.10] text-[#FAFAFA]'
+              : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
           }`}
         >
           <HelpCircle className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>
 
-        {zoomMenuOpen && (
-          <div className="absolute bottom-[calc(100%+8px)] right-0 w-[216px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-md">
-            {[
-              { label: 'Zoom to fit', cmdId: 'fit-all', action: () => fitAll(true) },
-              {
-                label: 'Zoom to selection',
-                cmdId: 'fit-selection',
-                action: () => fitSelection(true),
-              },
-            ].map((item) => {
-              const parts = commandMap[item.cmdId]
-                ? getCommandDisplayParts(commandMap[item.cmdId], isMac)
-                : null;
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => {
-                    item.action();
-                    setZoomMenuOpen(false);
-                  }}
-                  className="xs-ui-caption flex w-full items-center justify-between rounded-[7px] px-2.5 py-1.5 text-[#FAFAFA] hover:bg-[#1C1C21]"
-                >
-                  <span>{item.label}</span>
-                  {parts && (
-                    <span className="inline-flex shrink-0 items-center gap-0.5">
-                      {parts.map((part, idx) => (
-                        <kbd
-                          key={`${item.cmdId}-${part}-${idx}`}
-                          className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-[#2A2A32] bg-[#18181D] px-1 font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
-                        >
-                          {part}
-                        </kbd>
-                      ))}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-            <div className="my-1 h-px bg-[#1C1C21]" />
-            {[0.5, 1.0, 1.5].map((z) => (
+        <AnchoredPortalMenu
+          open={zoomMenuOpen}
+          anchorRef={zoomBtnRef}
+          onClose={() => setZoomMenuOpen(false)}
+          align="end"
+          side="top"
+          offset={10}
+          zIndexClass="z-[115]"
+          ariaLabel="Zoom presets"
+          className="w-[216px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1 shadow-2xl backdrop-blur-xl"
+        >
+          {[
+            { label: 'Zoom to fit', cmdId: 'fit-all', action: () => fitAll(true) },
+            {
+              label: 'Zoom to selection',
+              cmdId: 'fit-selection',
+              action: () => fitSelection(true),
+            },
+          ].map((item) => {
+            const parts = commandMap[item.cmdId]
+              ? getCommandDisplayParts(commandMap[item.cmdId], isMac)
+              : null;
+            return (
               <button
-                key={z}
+                key={item.label}
                 type="button"
                 onClick={() => {
-                  animateCameraTo({ ...cameraRef.current, zoom: z });
+                  item.action();
                   setZoomMenuOpen(false);
                 }}
                 className="xs-ui-caption flex w-full items-center justify-between rounded-[7px] px-2.5 py-1.5 text-[#FAFAFA] hover:bg-[#1C1C21]"
               >
-                <span>{Math.round(z * 100)}%</span>
-                {Math.abs(camera.zoom - z) < 0.02 && (
-                  <Check className="h-3.5 w-3.5 text-[#FAFAFA]" strokeWidth={1.75} />
+                <span>{item.label}</span>
+                {parts && (
+                  <span className="inline-flex shrink-0 items-center gap-0.5">
+                    {parts.map((part, idx) => (
+                      <kbd
+                        key={`${item.cmdId}-${part}-${idx}`}
+                        className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-[#2A2A32] bg-[#18181D] px-1 font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
+                      >
+                        {part}
+                      </kbd>
+                    ))}
+                  </span>
                 )}
               </button>
+            );
+          })}
+          <div className="my-1 h-px bg-[#1C1C21]" />
+          {[0.5, 1.0, 1.5].map((z) => (
+            <button
+              key={z}
+              type="button"
+              onClick={() => {
+                animateCameraTo({ ...cameraRef.current, zoom: z });
+                setZoomMenuOpen(false);
+              }}
+              className="xs-ui-caption flex w-full items-center justify-between rounded-[7px] px-2.5 py-1.5 text-[#FAFAFA] hover:bg-[#1C1C21]"
+            >
+              <span>{Math.round(z * 100)}%</span>
+              {Math.abs(camera.zoom - z) < 0.02 && (
+                <Check className="h-3.5 w-3.5 text-[#FAFAFA]" strokeWidth={1.75} />
+              )}
+            </button>
+          ))}
+        </AnchoredPortalMenu>
+
+        <AnchoredPortalMenu
+          open={shortcutsOpen}
+          anchorRef={shortcutsBtnRef}
+          onClose={() => setShortcutsOpen(false)}
+          align="end"
+          side="top"
+          offset={10}
+          zIndexClass="z-[115]"
+          role="dialog"
+          ariaLabel="Keyboard shortcuts"
+          className="w-[296px] rounded-xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="flex items-center justify-between border-b border-[#1E1E24] px-3 py-2.5">
+            <span className="xs-ui-label text-[#FAFAFA]">Shortcuts</span>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(false)}
+              className="text-[#71717A] hover:text-[#FAFAFA]"
+            >
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+          <div className="xs-scroll max-h-[min(420px,62vh)] space-y-3 overflow-y-auto p-3">
+            {popoverShortcutGroups.map((group) => (
+              <div key={group.category} className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[#71717A]">{group.category}</div>
+                <div className="space-y-1">
+                  {group.items.map((cmd) => {
+                    const parts = getCommandDisplayParts(cmd, isMac);
+                    return (
+                      <div key={cmd.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[12px] text-[#D4D4D8]">{cmd.label}</span>
+                        {parts && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5">
+                            {parts.map((part, idx) => (
+                              <kbd
+                                key={`${cmd.id}-${part}-${idx}`}
+                                className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-[#2A2A32] bg-[#18181D] px-1 font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
+                              >
+                                {part}
+                              </kbd>
+                            ))}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             ))}
           </div>
-        )}
-
-        {shortcutsOpen && (
-          <div
-            data-export-ignore="true"
-            className="absolute bottom-[calc(100%+8px)] right-0 w-[296px] overflow-hidden rounded-xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-xl"
-          >
-            <div className="flex items-center justify-between border-b border-[#1E1E24] px-3 py-2.5">
-              <span className="xs-ui-label text-[#FAFAFA]">Shortcuts</span>
-              <button
-                type="button"
-                onClick={() => setShortcutsOpen(false)}
-                className="text-[#71717A] hover:text-[#FAFAFA]"
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={1.5} />
-              </button>
-            </div>
-            <div className="xs-scroll max-h-[min(420px,62vh)] space-y-3 overflow-y-auto p-3">
-              {popoverShortcutGroups.map((group) => (
-                <div key={group.category} className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[#71717A]">{group.category}</div>
-                  <div className="space-y-1">
-                    {group.items.map((cmd) => {
-                      const parts = getCommandDisplayParts(cmd, isMac);
-                      return (
-                        <div key={cmd.id} className="flex items-center justify-between gap-2">
-                          <span className="truncate text-[12px] text-[#D4D4D8]">{cmd.label}</span>
-                          {parts && (
-                            <span className="inline-flex shrink-0 items-center gap-0.5">
-                              {parts.map((part, idx) => (
-                                <kbd
-                                  key={`${cmd.id}-${part}-${idx}`}
-                                  className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[4px] border border-[#2A2A32] bg-[#18181D] px-1 font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
-                                >
-                                  {part}
-                                </kbd>
-                              ))}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
+          <div className="border-t border-[#1E1E24] p-2">
+            <button
+              type="button"
+              onClick={() => {
+                setShortcutsOpen(false);
+                setTourStepIndex(0);
+                setTourStepCompleted(false);
+                setTourMinimized(false);
+                setTourOpen(true);
+              }}
+              className="flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-[#24242A] bg-[#16161B] text-[12px] font-medium text-[#FAFAFA] transition-colors hover:border-[#3F3F46] hover:bg-[#1C1C22]"
+            >
+              <Play className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+              <span>Replay Tutorial</span>
+            </button>
           </div>
-        )}
+        </AnchoredPortalMenu>
       </div>
+
+      {/* FIRST-VISIT MEDIA MICRO-HINT (quiet self-dismissing whisper above dock) */}
+      {!mediaUsed && !mediaHintDismissed && !tourOpen && !openPopover && !pasteToast && (
+        <div
+          data-export-ignore="true"
+          data-canvas-hud="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed bottom-[68px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-[#222227] bg-[#111114]/90 px-3 py-1 text-[11px] font-medium text-[#A1A1AA] shadow-xl backdrop-blur-md"
+        >
+          <span>
+            Tip: Drop images or press{' '}
+            <kbd className="rounded-[4px] border border-[#2A2A32] bg-[#18181D] px-1 font-mono text-[10px] font-medium tabular-nums text-[#E4E4E7]">
+              {isMac ? '⌘V' : 'Ctrl+V'}
+            </kbd>{' '}
+            anywhere
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              dismissMediaHint();
+              setMediaHintDismissed(true);
+            }}
+            aria-label="Dismiss tip"
+            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          >
+            <X className="h-3 w-3" strokeWidth={1.5} />
+          </button>
+        </div>
+      )}
+
+      {/* NON-BLOCKING INTERACTIVE SPOTLIGHT TOUR */}
+      <InteractiveTutorial
+        open={tourOpen}
+        minimized={tourMinimized}
+        stepIndex={tourStepIndex}
+        stepCompleted={tourStepCompleted}
+        isMac={isMac}
+        onStepChange={(next) => {
+          clearTourAutoAdvance();
+          setTourStepCompleted(false);
+          setTourStepIndex(next);
+        }}
+        onMinimize={() => {
+          clearTourAutoAdvance();
+          setTourMinimized(true);
+        }}
+        onResume={() => setTourMinimized(false)}
+        onSkip={() => {
+          clearTourAutoAdvance();
+          setTutorialStatus('skipped');
+          setTourOpen(false);
+          setTourMinimized(false);
+        }}
+        onFinish={() => {
+          clearTourAutoAdvance();
+          setTutorialStatus('completed');
+          setTourOpen(false);
+          setTourMinimized(false);
+        }}
+      />
 
       {/* CMD/CTRL + K COMMAND PALETTE */}
       <CommandPalette

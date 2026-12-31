@@ -329,7 +329,7 @@ export function getCompareCardWidth(mode: CompareSurfaceMode): number {
     case 'hover-card':
       return 360;
     case 'pfp-matrix':
-      return 340;
+      return 420;
     case 'banner-strip':
       return 560;
   }
@@ -346,7 +346,7 @@ export function getCompareCardEstimatedHeight(mode: CompareSurfaceMode): number 
     case 'hover-card':
       return 340;
     case 'pfp-matrix':
-      return 300;
+      return 316;
     case 'banner-strip':
       return 330;
   }
@@ -354,7 +354,7 @@ export function getCompareCardEstimatedHeight(mode: CompareSurfaceMode): number 
 
 export const COMPARE_SECTION_GAP_TOP = 140;
 export const COMPARE_SECTION_PADDING = 44;
-export const COMPARE_TOOLBAR_HEIGHT = 64;
+export const COMPARE_TOOLBAR_HEIGHT = 56;
 export const COMPARE_GRID_GAP_X = 28;
 export const COMPARE_GRID_GAP_Y = 32;
 
@@ -382,7 +382,7 @@ export function computeCompareSectionBounds(
   const y = maxBottom + COMPARE_SECTION_GAP_TOP;
   const x = 0;
 
-  const cols = Math.max(2, Math.min(5, compareState.columns || 3));
+  const cols = Math.max(2, Math.min(6, compareState.columns || 3));
   const cardW = getCompareCardWidth(compareState.surfaceMode);
   const cardH = getCompareCardEstimatedHeight(compareState.surfaceMode);
   const visibleCount = Math.max(1, getVisibleCompareVariants(compareState).length);

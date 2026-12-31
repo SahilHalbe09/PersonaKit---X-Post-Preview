@@ -61,7 +61,10 @@ const DEFAULT_RESULT: EdgeDiagnostics = {
  * Samples the outer circular edge ring of the avatar using an offscreen HTML5 Canvas
  * to detect whether the border visually blends into Light (#FFFFFF), Dim (#15202B), or Lights Out (#000000).
  */
-export async function analyzeAvatarEdgeContrast(imageUrl: string): Promise<EdgeDiagnostics> {
+export async function analyzeAvatarEdgeContrast(
+  imageUrl: string,
+  transform?: { zoom: number; panX: number; panY: number }
+): Promise<EdgeDiagnostics> {
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
@@ -78,11 +81,18 @@ export async function analyzeAvatarEdgeContrast(imageUrl: string): Promise<EdgeD
     const ctx = canvas.getContext('2d');
     if (!ctx) return DEFAULT_RESULT;
 
-    // Cover-fit image into square canvas
+    // Cover-fit image into square canvas applying optional zoom & pan transform
     const scale = Math.max(size / (img.naturalWidth || size), size / (img.naturalHeight || size));
     const drawW = (img.naturalWidth || size) * scale;
     const drawH = (img.naturalHeight || size) * scale;
-    ctx.drawImage(img, (size - drawW) / 2, (size - drawH) / 2, drawW, drawH);
+    const zoom = transform?.zoom ?? 1;
+    const tx = ((transform?.panX ?? 0) / 100) * size;
+    const ty = ((transform?.panY ?? 0) / 100) * size;
+    ctx.save();
+    ctx.translate(size / 2 + tx, size / 2 + ty);
+    ctx.scale(zoom, zoom);
+    ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.restore();
 
     const data = ctx.getImageData(0, 0, size, size).data;
     const cx = size / 2;

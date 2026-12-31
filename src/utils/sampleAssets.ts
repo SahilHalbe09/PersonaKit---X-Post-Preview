@@ -4,213 +4,104 @@ function toSvgDataUrl(svg: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg.trim())}`;
 }
 
+/**
+ * Local, CORS-safe high-resolution rasterized starter assets (stored in /public/assets/demo/).
+ * Every image decodes cleanly for 2x–4x PNG exports and returns real RGB pixel luminance
+ * values inside the offscreen-canvas edge-contrast checker.
+ */
 export const SAMPLE_AVATARS: Record<
   AvatarSampleKey,
   { label: string; url: string; width: number; height: number }
 > = {
-  // Authentic X (Twitter) default blank profile silhouette
+  // Minimalist brushed-aluminum aperture mark on deep matte charcoal (#101418 outer edge)
+  // Passes strongly on Light (18.4:1), flags low edge contrast on Dim (1.12) & Lights Out (1.14).
   default: {
-    label: 'Default',
-    width: 400,
-    height: 400,
-    url: toSvgDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
-        <rect width="400" height="400" fill="#CFD9DE"/>
-        <circle cx="200" cy="148" r="68" fill="#657786"/>
-        <path d="M56 384 C66 286, 128 240, 200 240 C272 240, 334 286, 344 384 L344 404 L56 404 Z" fill="#657786"/>
-      </svg>
-    `),
+    label: 'Mark',
+    width: 800,
+    height: 800,
+    url: '/assets/demo/pfp-default.png',
   },
   light: {
-    label: 'Default',
-    width: 400,
-    height: 400,
-    url: toSvgDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
-        <rect width="400" height="400" fill="#CFD9DE"/>
-        <circle cx="200" cy="148" r="68" fill="#657786"/>
-        <path d="M56 384 C66 286, 128 240, 200 240 C272 240, 334 286, 344 384 L344 404 L56 404 Z" fill="#657786"/>
-      </svg>
-    `),
+    label: 'Mark',
+    width: 800,
+    height: 800,
+    url: '/assets/demo/pfp-default.png',
   },
   dark: {
-    label: 'Default',
-    width: 400,
-    height: 400,
-    url: toSvgDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
-        <rect width="400" height="400" fill="#CFD9DE"/>
-        <circle cx="200" cy="148" r="68" fill="#657786"/>
-        <path d="M56 384 C66 286, 128 240, 200 240 C272 240, 334 286, 344 384 L344 404 L56 404 Z" fill="#657786"/>
-      </svg>
-    `),
+    label: 'Mark',
+    width: 800,
+    height: 800,
+    url: '/assets/demo/pfp-default.png',
   },
+  // Editorial founder studio portrait on dark slate backdrop (#11191B outer edge)
   photo: {
     label: 'Photo',
     width: 800,
     height: 800,
-    url: toSvgDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
-        <defs>
-          <linearGradient id="studioBg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#334155"/>
-            <stop offset="55%" stop-color="#1E293B"/>
-            <stop offset="100%" stop-color="#0F172A"/>
-          </linearGradient>
-          <radialGradient id="rimLight" cx="72%" cy="28%" r="55%">
-            <stop offset="0%" stop-color="#64748B" stop-opacity="0.65"/>
-            <stop offset="100%" stop-color="#0F172A" stop-opacity="0"/>
-          </radialGradient>
-          <linearGradient id="skinTone" x1="0.2" y1="0" x2="0.8" y2="1">
-            <stop offset="0%" stop-color="#E7C2A8"/>
-            <stop offset="100%" stop-color="#B98768"/>
-          </linearGradient>
-          <linearGradient id="jacket" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#18181B"/>
-            <stop offset="100%" stop-color="#09090B"/>
-          </linearGradient>
-        </defs>
-        <rect width="400" height="400" fill="url(#studioBg)"/>
-        <rect width="400" height="400" fill="url(#rimLight)"/>
-        <path d="M52 400 C62 308, 120 264, 200 264 C280 264, 338 308, 348 400 Z" fill="url(#jacket)"/>
-        <path d="M164 264 L200 326 L236 264" fill="#27272A"/>
-        <rect x="170" y="220" width="60" height="62" rx="22" fill="#B98768"/>
-        <ellipse cx="200" cy="176" rx="64" ry="78" fill="url(#skinTone)"/>
-        <path d="M134 166 C132 104, 166 78, 204 78 C244 78, 270 108, 266 168 C258 134, 238 118, 202 118 C166 118, 146 132, 134 166 Z" fill="#1C1917"/>
-        <ellipse cx="136" cy="182" rx="10" ry="18" fill="#C99677"/>
-        <ellipse cx="264" cy="182" rx="10" ry="18" fill="#B98768"/>
-        <path d="M164 156 Q176 150 189 156" stroke="#292524" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-        <path d="M211 156 Q224 150 236 156" stroke="#292524" stroke-width="4.5" stroke-linecap="round" fill="none"/>
-        <circle cx="177" cy="174" r="5" fill="#1C1917"/>
-        <circle cx="223" cy="174" r="5" fill="#1C1917"/>
-        <path d="M200 174 L196 202 Q200 206 206 204" stroke="#8C5F44" stroke-width="3" stroke-linecap="round" fill="none"/>
-        <path d="M180 220 Q200 230 220 220" stroke="#7C4F38" stroke-width="3.5" stroke-linecap="round" fill="none"/>
-      </svg>
-    `),
+    url: '/assets/demo/pfp-photo.png',
   },
 };
 
-// Authentic flat neutral X default header banner (1500x500)
-export const DEFAULT_BANNER_URL = toSvgDataUrl(`
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 500">
-    <rect width="1500" height="500" fill="#333639"/>
-  </svg>
-`);
+/** High-contrast light-ring variant (#E8EBEF outer edge) used in Compare Board contrast checks. */
+export const SAMPLE_AVATAR_LIGHT_RING_URL = '/assets/demo/pfp-light-ring.png';
 
-function makeMediaPlaceholder(
-  width: number,
-  height: number,
-  label: string,
-  dims: string,
-): string {
-  const shortSide = Math.min(width, height);
-  const iconSize = Math.round(shortSide * 0.13);
-  const pad = Math.round(shortSide * 0.055);
-  const corner = Math.round(shortSide * 0.028);
-  const cx = width / 2;
-  const cy = height / 2 - Math.round(iconSize * 0.18);
-  const labelSize = Math.max(18, Math.round(shortSide * 0.028));
-  const dimsSize = Math.max(14, Math.round(shortSide * 0.021));
-  const strokeW = Math.max(2, Math.round(shortSide * 0.0032));
-  const iconStroke = Math.max(3, Math.round(iconSize * 0.055));
+/** Exact 1500×500 (3:1) dark studio header banner composed around real X safe zones. */
+export const DEFAULT_BANNER_URL = '/assets/demo/banner-default.png';
 
-  const rx = cx - iconSize / 2;
-  const ry = cy - iconSize / 2;
-  const ir = Math.round(iconSize * 0.16);
-  const sunX = rx + iconSize * 0.31;
-  const sunY = ry + iconSize * 0.33;
-  const sunR = iconSize * 0.085;
+/** Exact 1200×675 (16:9) feed post media asset. */
+export const SAMPLE_POST_SCREENSHOT_URL = '/assets/demo/post-media-16x9.png';
 
-  return toSvgDataUrl(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">
-      <rect width="${width}" height="${height}" fill="#16181C"/>
-      <rect
-        x="${pad}"
-        y="${pad}"
-        width="${width - pad * 2}"
-        height="${height - pad * 2}"
-        rx="${corner}"
-        fill="#1C1F24"
-        stroke="#2F3336"
-        stroke-width="${strokeW}"
-        stroke-dasharray="${strokeW * 4} ${strokeW * 3}"
-      />
-      <rect
-        x="${rx}"
-        y="${ry}"
-        width="${iconSize}"
-        height="${iconSize}"
-        rx="${ir}"
-        fill="none"
-        stroke="#6B7280"
-        stroke-width="${iconStroke}"
-      />
-      <circle cx="${sunX}" cy="${sunY}" r="${sunR}" fill="#6B7280"/>
-      <path
-        d="M${rx + iconSize * 0.12} ${ry + iconSize * 0.8} L${rx + iconSize * 0.42} ${ry + iconSize * 0.52} L${rx + iconSize * 0.62} ${ry + iconSize * 0.7} L${rx + iconSize * 0.78} ${ry + iconSize * 0.55} L${rx + iconSize * 0.88} ${ry + iconSize * 0.68}"
-        fill="none"
-        stroke="#6B7280"
-        stroke-width="${iconStroke}"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      />
-      <text
-        x="${cx}"
-        y="${cy + iconSize * 0.88}"
-        text-anchor="middle"
-        fill="#A1A1AA"
-        font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
-        font-size="${labelSize}"
-        font-weight="600"
-        letter-spacing="2"
-      >${label}</text>
-      <text
-        x="${cx}"
-        y="${cy + iconSize * 0.88 + dimsSize * 1.65}"
-        text-anchor="middle"
-        fill="#6B7280"
-        font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
-        font-size="${dimsSize}"
-        font-weight="500"
-        letter-spacing="1"
-      >${dims}</text>
-    </svg>
-  `);
-}
-
-export const SAMPLE_POST_SCREENSHOT_URL = makeMediaPlaceholder(1200, 675, 'POST MEDIA · 16:9', '1200 × 675');
-
+/**
+ * 4 cohesive editorial carousel slides demonstrating 2026 X carousel mechanics:
+ * - Slide 01 (1:1): Uncropped cover slide, sets up the peek edge for Slide 02.
+ * - Slide 02 (16:9): Intentionally triggers iOS 20:17 side-crop warning (~17% trimmed).
+ * - Slide 03 (4:5): Vertical optimal ratio with bottom caption for Liquid Glass clearance test.
+ * - Slide 04 (1:1): Crisp 4-point pre-launch summary checklist.
+ */
 export const SAMPLE_CAROUSEL_SLIDES = [
   {
     id: 'slide-sample-1',
-    name: 'slide-01-1x1.svg',
+    name: 'fieldwork-slide-01-1x1.png',
     width: 1080,
     height: 1080,
-    url: makeMediaPlaceholder(1080, 1080, 'SLIDE 01 · 1:1', '1080 × 1080'),
+    url: '/assets/demo/slide-01-1x1.png',
   },
   {
     id: 'slide-sample-2',
-    name: 'slide-02-16x9.svg',
+    name: 'fieldwork-slide-02-16x9.png',
     width: 1600,
     height: 900,
-    url: makeMediaPlaceholder(1600, 900, 'SLIDE 02 · 16:9', '1600 × 900'),
+    url: '/assets/demo/slide-02-16x9.png',
   },
   {
     id: 'slide-sample-3',
-    name: 'slide-03-4x5.svg',
+    name: 'fieldwork-slide-03-4x5.png',
     width: 1080,
     height: 1350,
-    url: makeMediaPlaceholder(1080, 1350, 'SLIDE 03 · 4:5', '1080 × 1350'),
+    url: '/assets/demo/slide-03-4x5.png',
+  },
+  {
+    id: 'slide-sample-4',
+    name: 'fieldwork-slide-04-1x1.png',
+    width: 1080,
+    height: 1080,
+    url: '/assets/demo/slide-04-1x1.png',
   },
 ];
 
-export const SAMPLE_SINGLE_MEDIA_URL = makeMediaPlaceholder(1080, 1350, 'MEDIA · 4:5', '1080 × 1350');
+/** Exact 1080×1350 (4:5) vertical studio desk photograph with caption clearance. */
+export const SAMPLE_SINGLE_MEDIA_URL = '/assets/demo/single-media-4x5.png';
 
-export const SAMPLE_ARTICLE_COVER_URL = makeMediaPlaceholder(1600, 900, 'ARTICLE COVER · 16:9', '1600 × 900');
+/** Exact 1600×900 (16:9) bespoke editorial cover for the long-form X Article card & Reader View. */
+export const SAMPLE_ARTICLE_COVER_URL = '/assets/demo/article-cover-16x9.png';
 
-export const SAMPLE_LINK_CARD_URL = makeMediaPlaceholder(1200, 628, 'LINK PREVIEW · 1.91:1', '1200 × 628');
+/** Exact 1200×628 (1.91:1) Open Graph link preview artwork. */
+export const SAMPLE_LINK_CARD_URL = '/assets/demo/link-og-191x1.png';
 
-/** Distinct crisp editorial avatars for OTHER people & brand accounts across feeds (never the user's own PFP). */
+/** Cohesive rasterized brand avatar for Fieldwork Notes (@fieldworkui) in Quote Post. */
+export const SAMPLE_QUOTE_AVATAR_URL = '/assets/demo/pfp-default.png';
+
+/** Distinct crisp avatars for OTHER people & accounts across feed/thread mockups. */
 export const OTHER_PEOPLE_AVATARS = {
   // Sam Rivera (@founder_sam) — Reply thread parent author
   sam: toSvgDataUrl(`
@@ -329,21 +220,3 @@ export const OTHER_PEOPLE_AVATARS = {
     </svg>
   `),
 };
-
-// XStage Spec (@xstagespec) — Verified gold squircle brand avatar for Quote Post
-export const SAMPLE_QUOTE_AVATAR_URL = toSvgDataUrl(`
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
-    <defs>
-      <linearGradient id="xsSpecBg" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#18181B"/>
-        <stop offset="100%" stop-color="#09090B"/>
-      </linearGradient>
-    </defs>
-    <rect width="200" height="200" fill="url(#xsSpecBg)"/>
-    <rect x="34" y="34" width="132" height="132" rx="22" fill="none" stroke="#E8B931" stroke-width="8"/>
-    <path d="M68 68 L132 132 M132 68 L68 132" stroke="#FAFAFA" stroke-width="14" stroke-linecap="round"/>
-    <circle cx="100" cy="100" r="14" fill="#09090B" stroke="#E8B931" stroke-width="6"/>
-  </svg>
-`);
-
-

@@ -15,6 +15,7 @@ interface SegmentedControlProps<T extends string> {
   variant?: 'solid' | 'subtle';
   iconOnly?: boolean;
   fullWidth?: boolean;
+  bare?: boolean;
   ariaLabel?: string;
 }
 
@@ -26,15 +27,18 @@ export function SegmentedControl<T extends string>({
   variant = 'subtle',
   iconOnly = false,
   fullWidth = false,
+  bare = false,
   ariaLabel,
 }: SegmentedControlProps<T>) {
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`inline-flex items-center rounded-[8px] border border-[#1C1C20] bg-[#121215] p-0.5 ${
-        fullWidth ? 'w-full' : ''
-      }`}
+      className={`inline-flex items-center ${
+        bare
+          ? 'gap-0.5'
+          : 'gap-0.5 rounded-lg border border-[#222227] bg-[#0D0D10] p-0.5'
+      } ${fullWidth ? 'w-full' : ''}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -47,24 +51,24 @@ export function SegmentedControl<T extends string>({
             aria-label={iconOnly ? opt.label : undefined}
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] font-medium transition-all duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#3F3F46] ${
+            className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#3F3F46] ${
               fullWidth ? 'flex-1' : ''
             } ${
               iconOnly
-                ? size === 'xs'
-                  ? 'h-6 w-6'
+                ? size === 'md'
+                  ? 'h-8 w-8'
                   : 'h-7 w-7'
                 : size === 'xs'
-                ? 'px-2 py-1 text-[11px]'
+                ? 'h-7 px-2 text-[11px]'
                 : size === 'sm'
-                ? 'px-2.5 py-1 text-[12px]'
-                : 'px-3 py-1.5 text-[13px]'
+                ? 'h-7 px-2.5 text-[12px]'
+                : 'h-8 px-3 text-[12px]'
             } ${
               active
                 ? variant === 'solid'
                   ? 'bg-[#FAFAFA] text-[#09090B]'
-                  : 'bg-[#222227] text-[#FAFAFA]'
-                : 'text-[#71717A] hover:text-[#D4D4D8]'
+                  : 'bg-white/[0.10] text-[#FAFAFA]'
+                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
             }`}
           >
             {opt.icon}

@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -18,10 +18,13 @@ import type {
   AvatarSampleKey,
   CarouselMode,
   CompareBoardState,
+  CompareMediaSlot,
   CompareSurfaceMode,
+  CompareVariant,
   LinkCardData,
   LiquidGlassMode,
   MediaAssetState,
+  MediaTransform,
   PostFormatId,
   PostLengthMode,
   PostMetrics,
@@ -31,10 +34,16 @@ import type {
   SampleContent,
   VerifiedBadgeType,
 } from '../../types';
+import type { ExtractedClipboardImage } from '../../utils/clipboardImages';
 import { getPostFoldCutoff, getSlideCropDiagnostics } from '../../utils/aspectRatio';
 import type { EdgeDiagnostics } from '../../utils/contrastChecker';
 import { SAMPLE_AVATARS } from '../../utils/sampleAssets';
 import { SegmentedControl, SliderRow } from '../ui/Controls';
+import {
+  CompareMultiAdjustEditor,
+  CompareVariantAdjustEditor,
+} from './CompareVariantAdjustPopover';
+import { CompareVariantMediaEditor } from './CompareVariantMediaPopover';
 
 export type DockPopoverId = 'media' | 'profile' | 'posts' | 'compare';
 
@@ -85,6 +94,41 @@ interface CanvasDockPopoversProps {
   onSpawnFormatMatrix: () => void;
   onClearEliminatedVariants: () => void;
   onResetCompareBoard: () => void;
+  selectedCompareVariants?: { variant: CompareVariant; index: number }[];
+  onUploadVariantMedia?: (
+    variantId: string,
+    slot: CompareMediaSlot,
+    file: File,
+    targetVariantIds?: string[]
+  ) => void;
+  onApplyImagesToVariant?: (
+    variantIdOrIds: string | string[],
+    images: ExtractedClipboardImage[],
+    explicitSlot?: CompareMediaSlot
+  ) => void;
+  onClearVariantMediaSlot?: (variantId: string, slot: CompareMediaSlot) => void;
+  onResetVariantMediaSlot?: (variantIds: string[], slot: CompareMediaSlot) => void;
+  onUpdateVariantSlides?: (
+    variantId: string,
+    nextSlides: string[],
+    label: string,
+    nextTransforms?: Record<number, MediaTransform> | null
+  ) => void;
+  onVariantTransformStart?: (label: string) => void;
+  onVariantTransformEnd?: () => void;
+  onUpdateVariantTransform?: (
+    variantIds: string[],
+    slot: CompareMediaSlot,
+    patch: Partial<MediaTransform>,
+    slideIndex?: number,
+    discrete?: boolean
+  ) => void;
+  onResetVariantTransform?: (
+    variantIds: string[],
+    slot: CompareMediaSlot,
+    slideIndex?: number
+  ) => void;
+  onNotify?: (msg: string) => void;
 }
 
 function MiniSwitch({
@@ -167,6 +211,17 @@ export function CanvasDockPopovers({
   onSpawnFormatMatrix,
   onClearEliminatedVariants,
   onResetCompareBoard,
+  selectedCompareVariants = [],
+  onUploadVariantMedia,
+  onApplyImagesToVariant,
+  onClearVariantMediaSlot,
+  onResetVariantMediaSlot,
+  onUpdateVariantSlides,
+  onVariantTransformStart,
+  onVariantTransformEnd,
+  onUpdateVariantTransform,
+  onResetVariantTransform,
+  onNotify,
 }: CanvasDockPopoversProps) {
   const pfpInputRef = useRef<HTMLInputElement | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
@@ -182,6 +237,38 @@ export function CanvasDockPopovers({
   const [overSlideIdx, setOverSlideIdx] = useState<number | null>(null);
   const [bulkCopySlot, setBulkCopySlot] = useState<'postText' | 'bio' | 'displayName'>('postText');
   const [bulkCopyText, setBulkCopyText] = useState('');
+  const [mediaScope, setMediaScope] = useState<'variant' | 'global'>(
+    selectedCompareVariants.length > 0 ? 'variant' : 'global'
+  );
+  const [variantMediaTab, setVariantMediaTab] = useState<'assets' | 'adjust'>('adjust');
+
+  const selectionKey = selectedCompareVariants.map((s) => s.variant.id).join(',');
+  useEffect(() => {
+    setMediaScope(selectedCompareVariants.length > 0 ? 'variant' : 'global');
+  }, [selectionKey, selectedCompareVariants.length]);
+
+  const singleSelectedCompare =
+    selectedCompareVariants.length === 1 ? selectedCompareVariants[0] : null;
+  const multiSelectedCompare =
+    selectedCompareVariants.length > 1 ? selectedCompareVariants : null;
+
+  const editingSingleVariant =
+    singleSelectedCompare &&
+    mediaScope === 'variant' &&
+    onUploadVariantMedia &&
+    onApplyImagesToVariant &&
+    onClearVariantMediaSlot &&
+    onResetVariantMediaSlot &&
+    onUpdateVariantSlides &&
+    onNotify;
+
+  const editingMultiVariants =
+    multiSelectedCompare &&
+    mediaScope === 'variant' &&
+    onVariantTransformStart &&
+    onVariantTransformEnd &&
+    onUpdateVariantTransform &&
+    onResetVariantTransform;
 
   const isGold = identity.verified === 'gold';
   const contrastPills = [
@@ -239,6 +326,106 @@ export function CanvasDockPopovers({
       <div className="xs-scroll min-h-0 flex-1 touch-pan-y overscroll-contain overflow-y-auto px-3.5 py-3.5">
         {openPopover === 'media' && (
           <div className="space-y-4">
+            {selectedCompareVariants.length > 0 && (
+              <div
+                data-export-ignore="true"
+                className="flex items-center gap-1 rounded-[9px] border border-[#242429] bg-[#0B0B0E] p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setMediaScope('variant')}
+                  className={`xs-ui-caption flex-1 rounded-[7px] px-2 py-1 font-medium transition-colors ${
+                    mediaScope === 'variant'
+                      ? 'bg-[#222227] text-[#FAFAFA]'
+                      : 'text-[#71717A] hover:text-[#E4E4E7]'
+                  }`}
+                >
+                  {singleSelectedCompare ? (
+                    <>
+                      Editing{' '}
+                      <span className="xs-mono-tech text-[#93C5FD]">
+                        #{String(singleSelectedCompare.index + 1).padStart(2, '0')}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Editing{' '}
+                      <span className="xs-mono-tech text-[#93C5FD]">
+                        {selectedCompareVariants.length}
+                      </span>{' '}
+                      selected
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMediaScope('global')}
+                  className={`xs-ui-caption flex-1 rounded-[7px] px-2 py-1 font-medium transition-colors ${
+                    mediaScope === 'global'
+                      ? 'bg-[#222227] text-[#FAFAFA]'
+                      : 'text-[#71717A] hover:text-[#E4E4E7]'
+                  }`}
+                >
+                  Global Studio
+                </button>
+              </div>
+            )}
+
+            {editingMultiVariants ? (
+              <CompareMultiAdjustEditor
+                variants={multiSelectedCompare.map((s) => s.variant)}
+                surfaceMode={compareState.surfaceMode}
+                media={media}
+                onTransformStart={onVariantTransformStart}
+                onTransformEnd={onVariantTransformEnd}
+                onUpdateTransform={onUpdateVariantTransform}
+                onResetTransform={onResetVariantTransform}
+              />
+            ) : editingSingleVariant ? (
+              <div className="space-y-3">
+                <SegmentedControl<'adjust' | 'assets'>
+                  fullWidth
+                  size="xs"
+                  ariaLabel="Variant media editor mode"
+                  value={variantMediaTab}
+                  onChange={setVariantMediaTab}
+                  options={[
+                    { value: 'adjust', label: 'Adjust' },
+                    { value: 'assets', label: 'Assets' },
+                  ]}
+                />
+                {variantMediaTab === 'adjust' &&
+                onVariantTransformStart &&
+                onVariantTransformEnd &&
+                onUpdateVariantTransform &&
+                onResetVariantTransform ? (
+                  <CompareVariantAdjustEditor
+                    variant={singleSelectedCompare.variant}
+                    surfaceMode={compareState.surfaceMode}
+                    media={media}
+                    postState={postState}
+                    onTransformStart={onVariantTransformStart}
+                    onTransformEnd={onVariantTransformEnd}
+                    onUpdateTransform={onUpdateVariantTransform}
+                    onResetTransform={onResetVariantTransform}
+                  />
+                ) : (
+                  <CompareVariantMediaEditor
+                    variant={singleSelectedCompare.variant}
+                    variantIndex={singleSelectedCompare.index}
+                    media={media}
+                    postState={postState}
+                    onUploadSlot={onUploadVariantMedia}
+                    onApplyImages={onApplyImagesToVariant}
+                    onClearSlot={onClearVariantMediaSlot}
+                    onResetSlot={onResetVariantMediaSlot}
+                    onUpdateSlides={onUpdateVariantSlides}
+                    onNotify={onNotify}
+                  />
+                )}
+              </div>
+            ) : (
+            <>
             {/* Avatar */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
@@ -654,6 +841,8 @@ export function CanvasDockPopovers({
                 })}
               </div>
             </section>
+            </>
+            )}
           </div>
         )}
 

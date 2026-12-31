@@ -9,6 +9,7 @@ import type {
   AvatarSampleKey,
   CarouselSlide,
   CompareBoardState,
+  CompareMediaSlot,
   ComparePostFormat,
   CompareVariant,
   CompareVariantOverrides,
@@ -16,6 +17,7 @@ import type {
   DeviceFilter,
   LinkCardData,
   MediaAssetState,
+  MediaTransform,
   PersistedXStageState,
   PostMetrics,
   PostStudioState,
@@ -27,12 +29,15 @@ import type {
   XTheme,
 } from './types';
 import {
+  cloneVariantOverrides,
   COMPARE_BOARD_STORAGE_KEY,
+  DEFAULT_MEDIA_TRANSFORM,
   DEFAULT_POST_METRICS,
   DEFAULT_POST_TEXT_LONG,
   DEFAULT_PROFILE_IDENTITY,
   DEFAULT_SAMPLE_CONTENT,
   POST_FORMAT_STORAGE_KEY,
+  resolveVariantMediaTransform,
   STORAGE_KEY,
 } from './types';
 import {
@@ -42,6 +47,7 @@ import {
 import {
   DEFAULT_BANNER_URL,
   SAMPLE_ARTICLE_COVER_URL,
+  SAMPLE_AVATAR_LIGHT_RING_URL,
   SAMPLE_AVATARS,
   SAMPLE_CAROUSEL_SLIDES,
   SAMPLE_LINK_CARD_URL,
@@ -64,8 +70,8 @@ import {
   type TrackedPostState,
 } from './hooks/useStudioHistory';
 
-const IDB_MEDIA_KEY = 'xstage_media_v1';
-const IDB_POST_MEDIA_KEY = 'xstage_post_media_v1';
+const IDB_MEDIA_KEY = 'xstage_media_v2';
+const IDB_POST_MEDIA_KEY = 'xstage_post_media_v2';
 const CANVAS_LAYOUT_STORAGE_KEY = 'xstage_canvas_layout_v1';
 
 interface PersistedPostMedia {
@@ -106,14 +112,14 @@ function parseLocation(): { route: AppRoute; mode: StudioMode } {
 function createDefaultArticle(): ArticleData {
   return {
     coverUrl: SAMPLE_ARTICLE_COVER_URL,
-    coverName: 'article-cover-placeholder.svg',
+    coverName: 'fieldwork-article-cover-16x9.png',
     coverWidth: 1600,
     coverHeight: 900,
-    headline: 'Designing for the New X: Carousels, Articles & iOS Liquid Glass',
+    headline: 'Designing for the 2026 X Feed: Carousels, Safe Zones & Contrast',
     subtitle:
-      'Practical safe-zone specs, crop bounds, and hook truncation rules for creators shipping visual posts in 2026.',
+      'Field notes from auditing 40 product launches across Desktop Web and iOS 26 Liquid Glass.',
     body:
-      'X’s 2026 timeline behaves less like a fixed static grid and more like a responsive editorial surface. Multi-image posts now default to a swipeable carousel with a visible peek edge, and mobile overlays float directly over scrolling content.\n\nThe safest multi-platform sweet spot is still 1:1 (1080×1080) or 4:5 (1080×1350). Both stay completely uncropped inside the iOS carousel (4:5 to 20:17) as well as the Desktop Web frame (3:4 to 4:3).\n\nWhen testing your launch announcement, scrub the Mobile Liquid Glass scroll slider to verify that bottom captions and CTA buttons never sit behind the floating pill bar.',
+      'X no longer renders visual posts inside a single rigid box. Carousels peek the next slide on the right edge, mobile profiles crop header banners aggressively on the top and bottom, and iOS 26 floats a translucent pill bar right over scrolling feeds.\n\nTwo ratios stay completely intact almost everywhere: 1:1 (1080×1080) and 4:5 (1080×1350). Wide 16:9 exports still work for single posts and article covers, but inside the mobile carousel they lose roughly 17% along both horizontal margins.\n\nAvatar contrast fails just as quietly. A dark charcoal mark looks sharp inside Figma and on Light mode, then melts into pure #000000 inside Lights Out reply threads at 24px. Testing an off-white perimeter ring takes seconds before shipping.\n\nBefore hitting publish, scrub the Liquid Glass slider over your bottom slide captions and check both 3:1 header edges with Safe Zones toggled on.',
     readTime: '4 min read',
   };
 }
@@ -122,9 +128,9 @@ function createDefaultLinkCard(): LinkCardData {
   return {
     enabled: true,
     imageUrl: SAMPLE_LINK_CARD_URL,
-    imageName: 'link-card-placeholder.svg',
-    domain: 'mercerlabs.io',
-    title: 'XStage 2026 Spec — Aspect Ratios & Safe Zones',
+    imageName: 'fieldwork-link-og-191x1.png',
+    domain: 'fieldwork.dev',
+    title: '2026 Aspect Ratios & Safe Zones — Fieldwork Spec',
     showHeadlineStrip: false,
   };
 }
@@ -132,11 +138,11 @@ function createDefaultLinkCard(): LinkCardData {
 function createDefaultQuotePost(): QuotePostData {
   return {
     enabled: true,
-    authorName: 'XStage Spec',
-    authorHandle: 'xstagespec',
+    authorName: 'Fieldwork Notes',
+    authorHandle: 'fieldworkui',
     verified: 'gold',
     time: '6h',
-    text: 'Quick reminder before shipping launch slides: 16:9 gets trimmed on both sides in the 2026 carousel. Export at 1:1 or 4:5 to keep margins intact.',
+    text: 'Quick reminder before shipping launch decks: 16:9 gets trimmed along both edges inside the iOS carousel. Export slides at 1:1 or 4:5 to keep margins intact.',
     avatarUrl: SAMPLE_QUOTE_AVATAR_URL,
     imageUrl: null,
     imageName: null,
@@ -156,7 +162,7 @@ function createDefaultTrackedPostState(): TrackedPostState {
     singleMedia: {
       kind: 'image',
       url: SAMPLE_SINGLE_MEDIA_URL,
-      name: 'single-4x5-placeholder.svg',
+      name: 'fieldwork-desk-4x5.png',
       width: 1080,
       height: 1350,
       duration: '0:42',
@@ -233,7 +239,7 @@ function loadInitialPostStudio(): TrackedPostState {
 function createDefaultMedia(): MediaAssetState {
   return {
     pfpUrl: SAMPLE_AVATARS.default.url,
-    pfpName: 'default-profile.svg',
+    pfpName: 'fieldwork-mark-800.png',
     pfpSample: 'default',
     pfpWidth: SAMPLE_AVATARS.default.width,
     pfpHeight: SAMPLE_AVATARS.default.height,
@@ -242,7 +248,7 @@ function createDefaultMedia(): MediaAssetState {
     pfpPanY: 0,
 
     bannerUrl: DEFAULT_BANNER_URL,
-    bannerName: 'default-banner.svg',
+    bannerName: 'fieldwork-banner-1500x500.png',
     bannerIsCustom: false,
     bannerWidth: 1500,
     bannerHeight: 500,
@@ -295,7 +301,7 @@ function loadInitialState() {
     } else if (sampleKey !== 'custom' && SAMPLE_AVATARS[sampleKey]) {
       media.pfpUrl = SAMPLE_AVATARS[sampleKey].url;
       media.pfpSample = sampleKey;
-      media.pfpName = sampleKey === 'default' ? 'default-profile.svg' : `sample-${sampleKey}.svg`;
+      media.pfpName = sampleKey === 'default' ? 'fieldwork-mark-800.png' : `fieldwork-${sampleKey}-800.png`;
       media.pfpWidth = SAMPLE_AVATARS[sampleKey].width;
       media.pfpHeight = SAMPLE_AVATARS[sampleKey].height;
     }
@@ -336,30 +342,57 @@ function makeVariantId(prefix = 'var'): string {
 function createDefaultCompareState(): CompareBoardState {
   return {
     surfaceMode: 'feed-post',
-    columns: 3,
+    columns: 2,
     statusFilter: 'all',
     hideEliminated: false,
     variants: [
       {
-        id: 'var-base-sync',
-        label: 'Live Sync',
+        id: 'var-starter-dark-edge',
+        label: 'Dark Edge · Lights Out',
         status: 'active',
         formatType: 'single-media',
-        overrides: {},
+        overrides: {
+          themeOverride: 'lights-out',
+          avatarUrl: SAMPLE_AVATARS.default.url,
+          postMediaUrls: [SAMPLE_SINGLE_MEDIA_URL],
+          postText:
+            'Dark outer edge on pure black (#000000). Check how the mark melts into Lights Out at 24px and 40px.',
+        },
       },
       {
-        id: 'var-base-light',
-        label: 'Light',
-        status: 'active',
+        id: 'var-starter-light-ring',
+        label: 'Light Ring · Lights Out',
+        status: 'shortlist',
         formatType: 'single-media',
-        overrides: { themeOverride: 'light' },
+        overrides: {
+          themeOverride: 'lights-out',
+          avatarUrl: SAMPLE_AVATAR_LIGHT_RING_URL,
+          postMediaUrls: [SAMPLE_SINGLE_MEDIA_URL],
+          postText:
+            'Light perimeter ring (#E8EBEF) holds a clean silhouette on Lights Out and Dim while keeping the mark centered.',
+        },
       },
       {
-        id: 'var-base-dim',
-        label: 'Dim',
+        id: 'var-starter-hook-a',
+        label: 'Hook A · Specific',
         status: 'active',
-        formatType: 'single-media',
-        overrides: { themeOverride: 'dim' },
+        formatType: 'text-only',
+        overrides: {
+          themeOverride: 'dim',
+          postText:
+            'Audited 40 launch decks on iOS 26. Most 16:9 carousel slides lost 17% on both sides before anyone swiped.',
+        },
+      },
+      {
+        id: 'var-starter-hook-b',
+        label: 'Hook B · Generic',
+        status: 'eliminated',
+        formatType: 'text-only',
+        overrides: {
+          themeOverride: 'light',
+          postText:
+            'We put together a few quick design tips about social media images. Check out our website to learn more.',
+        },
       },
     ],
   };
@@ -367,15 +400,39 @@ function createDefaultCompareState(): CompareBoardState {
 
 function stripBlobUrlsFromVariant(variant: CompareVariant): CompareVariant {
   const o = variant.overrides;
-  const cleanAvatar = o.avatarUrl && !o.avatarUrl.startsWith('blob:') ? o.avatarUrl : undefined;
-  const cleanBanner = o.bannerUrl && !o.bannerUrl.startsWith('blob:') ? o.bannerUrl : undefined;
+  const avatarWasBlob = Boolean(o.avatarUrl?.startsWith('blob:'));
+  const bannerWasBlob = Boolean(o.bannerUrl?.startsWith('blob:'));
+  const articleWasBlob = Boolean(o.articleCoverUrl?.startsWith('blob:'));
+  const linkWasBlob = Boolean(o.linkImageUrl?.startsWith('blob:'));
+  const hasPostBlob = Boolean(o.postMediaUrls?.some((u) => u.startsWith('blob:')));
   const cleanPostMedia = o.postMediaUrls?.filter((u) => !u.startsWith('blob:'));
-  const overrides: CompareVariantOverrides = {
-    ...o,
-    ...(o.avatarUrl ? { avatarUrl: cleanAvatar } : {}),
-    ...(o.bannerUrl ? { bannerUrl: cleanBanner } : {}),
-    ...(o.postMediaUrls ? { postMediaUrls: cleanPostMedia && cleanPostMedia.length > 0 ? cleanPostMedia : undefined } : {}),
-  };
+
+  const overrides: CompareVariantOverrides = cloneVariantOverrides(o);
+  if (avatarWasBlob) {
+    delete overrides.avatarUrl;
+    delete overrides.avatarTransform;
+  }
+  if (bannerWasBlob) {
+    delete overrides.bannerUrl;
+    delete overrides.bannerTransform;
+  }
+  if (articleWasBlob) {
+    delete overrides.articleCoverUrl;
+    delete overrides.articleCoverTransform;
+  }
+  if (linkWasBlob) {
+    delete overrides.linkImageUrl;
+    delete overrides.linkImageTransform;
+  }
+  if (hasPostBlob) {
+    if (cleanPostMedia && cleanPostMedia.length > 0) {
+      overrides.postMediaUrls = cleanPostMedia;
+      delete overrides.postMediaTransforms;
+    } else {
+      delete overrides.postMediaUrls;
+      delete overrides.postMediaTransforms;
+    }
+  }
   return { ...variant, overrides };
 }
 
@@ -558,6 +615,7 @@ export default function App() {
   const didEditMediaRef = useRef(false);
   const didEditPostMediaRef = useRef(false);
   const mediaSliderActiveRef = useRef(false);
+  const variantSliderActiveRef = useRef(false);
 
   const notify = useCallback((msg: string) => {
     setToast({ message: msg, undoable: false });
@@ -625,16 +683,23 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Live offscreen HTML5 Canvas edge & contrast luminance checker
+  // Live offscreen HTML5 Canvas edge & contrast luminance checker (reflects transformed crop)
   useEffect(() => {
     let active = true;
-    analyzeAvatarEdgeContrast(media.pfpUrl).then((res) => {
-      if (active) setDiagnostics(res);
-    });
+    const timer = window.setTimeout(() => {
+      analyzeAvatarEdgeContrast(media.pfpUrl, {
+        zoom: media.pfpZoom,
+        panX: media.pfpPanX,
+        panY: media.pfpPanY,
+      }).then((res) => {
+        if (active) setDiagnostics(res);
+      });
+    }, 80);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [media.pfpUrl]);
+  }, [media.pfpUrl, media.pfpZoom, media.pfpPanX, media.pfpPanY]);
 
   // Hydrate full-resolution uploaded images from IndexedDB silently (no Undo pollution)
   useEffect(() => {
@@ -1426,7 +1491,7 @@ export default function App() {
       media: {
         ...prev.media,
         pfpUrl: sample.url,
-        pfpName: 'default-profile.svg',
+        pfpName: 'fieldwork-mark-800.png',
         pfpSample: 'default',
         pfpWidth: sample.width,
         pfpHeight: sample.height,
@@ -1445,7 +1510,7 @@ export default function App() {
       media: {
         ...prev.media,
         bannerUrl: DEFAULT_BANNER_URL,
-        bannerName: 'default-banner.svg',
+        bannerName: 'fieldwork-banner-1500x500.png',
         bannerIsCustom: false,
         bannerWidth: 1500,
         bannerHeight: 500,
@@ -1553,7 +1618,15 @@ export default function App() {
                   ...(patch.status !== undefined ? { status: patch.status } : {}),
                   ...(patch.formatType !== undefined ? { formatType: patch.formatType } : {}),
                   ...(patch.overrides
-                    ? { overrides: { ...v.overrides, ...patch.overrides } }
+                    ? {
+                        overrides: {
+                          ...v.overrides,
+                          ...patch.overrides,
+                          ...(patch.overrides.postMediaUrls !== undefined
+                            ? { postMediaUrls: [...patch.overrides.postMediaUrls] }
+                            : {}),
+                        },
+                      }
                     : {}),
                 }
           ),
@@ -1565,6 +1638,8 @@ export default function App() {
         ? 'Change Variant Format'
         : patch.label
         ? 'Rename Variant'
+        : patch.overrides && 'themeOverride' in patch.overrides
+        ? 'Change Variant Theme'
         : 'Update Variant';
       if (discrete) {
         history.commit(label, updater);
@@ -1586,12 +1661,7 @@ export default function App() {
           id: makeVariantId(),
           label: `${src.label} Copy`,
           status: 'active',
-          overrides: {
-            ...src.overrides,
-            postMediaUrls: src.overrides.postMediaUrls
-              ? [...src.overrides.postMediaUrls]
-              : undefined,
-          },
+          overrides: cloneVariantOverrides(src.overrides),
         };
         const next = [...prev.compareState.variants];
         next.splice(idx + 1, 0, copy);
@@ -1779,64 +1849,508 @@ export default function App() {
   );
 
   const applyImagesToVariant = useCallback(
-    (variantId: string, images: ExtractedClipboardImage[]) => {
+    (
+      variantIdOrIds: string | string[],
+      images: ExtractedClipboardImage[],
+      explicitSlot?: CompareMediaSlot
+    ) => {
       if (images.length === 0) return;
-      history.commit('Paste Variant Media', (prev) => {
-        const mode = prev.compareState.surfaceMode;
-        return {
-          ...prev,
-          compareState: {
-            ...prev.compareState,
-            variants: prev.compareState.variants.map((v) => {
-              if (v.id !== variantId) return v;
-              if (mode === 'pfp-matrix') {
-                return { ...v, overrides: { ...v.overrides, avatarUrl: images[0].url } };
-              }
-              if (mode === 'banner-strip') {
-                return { ...v, overrides: { ...v.overrides, bannerUrl: images[0].url } };
-              }
-              return {
-                ...v,
-                overrides: {
+      const targetIds = Array.isArray(variantIdOrIds) ? variantIdOrIds : [variantIdOrIds];
+      if (targetIds.length === 0) return;
+      const idSet = new Set(targetIds);
+
+      history.commit(
+        targetIds.length > 1
+          ? `Update ${targetIds.length} Variants Media`
+          : 'Update Variant Media',
+        (prev) => {
+          const mode = prev.compareState.surfaceMode;
+          return {
+            ...prev,
+            compareState: {
+              ...prev.compareState,
+              variants: prev.compareState.variants.map((v) => {
+                if (!idSet.has(v.id)) return v;
+                const slot: CompareMediaSlot =
+                  explicitSlot ??
+                  (mode === 'pfp-matrix' || mode === 'hover-card'
+                    ? 'avatar'
+                    : mode === 'banner-strip'
+                    ? 'banner'
+                    : mode === 'feed-post' && v.formatType === 'article'
+                    ? 'articleCover'
+                    : mode === 'feed-post' && v.formatType === 'link-card'
+                    ? 'linkImage'
+                    : 'post');
+                if (slot === 'avatar') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      avatarUrl: images[0].url,
+                      avatarTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                if (slot === 'banner') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      bannerUrl: images[0].url,
+                      bannerTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                if (slot === 'articleCover') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      articleCoverUrl: images[0].url,
+                      articleCoverTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                if (slot === 'linkImage') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      linkImageUrl: images[0].url,
+                      linkImageTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                const nextOverrides: CompareVariantOverrides = {
                   ...v.overrides,
                   postMediaUrls: images.map((img) => img.url),
-                },
-              };
-            }),
-          },
-        };
-      });
-      notify('Variant media updated');
+                };
+                delete nextOverrides.postMediaTransforms;
+                return { ...v, overrides: nextOverrides };
+              }),
+            },
+          };
+        }
+      );
+      notify(
+        targetIds.length > 1
+          ? `Updated ${targetIds.length} variants`
+          : 'Variant media updated'
+      );
     },
     [history.commit, notify]
   );
 
   const handleUploadVariantMedia = useCallback(
-    async (variantId: string, slot: 'avatar' | 'banner' | 'post', file: File) => {
+    async (
+      variantId: string,
+      slot: CompareMediaSlot,
+      file: File,
+      targetVariantIds?: string[]
+    ) => {
       try {
         const img = await createImageBlobFromFile(file);
-        history.commit('Update Variant Media', (prev) => ({
-          ...prev,
-          compareState: {
-            ...prev.compareState,
-            variants: prev.compareState.variants.map((v) => {
-              if (v.id !== variantId) return v;
-              if (slot === 'avatar') {
-                return { ...v, overrides: { ...v.overrides, avatarUrl: img.url } };
-              }
-              if (slot === 'banner') {
-                return { ...v, overrides: { ...v.overrides, bannerUrl: img.url } };
-              }
-              return { ...v, overrides: { ...v.overrides, postMediaUrls: [img.url] } };
-            }),
-          },
-        }));
-        notify('Variant updated');
+        const ids =
+          targetVariantIds && targetVariantIds.length > 0 ? targetVariantIds : [variantId];
+        const idSet = new Set(ids);
+        history.commit(
+          ids.length > 1 ? `Update ${ids.length} Variants Media` : 'Update Variant Media',
+          (prev) => ({
+            ...prev,
+            compareState: {
+              ...prev.compareState,
+              variants: prev.compareState.variants.map((v) => {
+                if (!idSet.has(v.id)) return v;
+                if (slot === 'avatar') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      avatarUrl: img.url,
+                      avatarTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                if (slot === 'banner') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      bannerUrl: img.url,
+                      bannerTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                if (slot === 'articleCover') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      articleCoverUrl: img.url,
+                      articleCoverTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                if (slot === 'linkImage') {
+                  return {
+                    ...v,
+                    overrides: {
+                      ...v.overrides,
+                      linkImageUrl: img.url,
+                      linkImageTransform: { ...DEFAULT_MEDIA_TRANSFORM },
+                    },
+                  };
+                }
+                const nextOverrides: CompareVariantOverrides = {
+                  ...v.overrides,
+                  postMediaUrls: [img.url],
+                };
+                delete nextOverrides.postMediaTransforms;
+                return { ...v, overrides: nextOverrides };
+              }),
+            },
+          })
+        );
+        notify(ids.length > 1 ? `Updated ${ids.length} variants` : 'Variant updated');
       } catch {
         notify('Could not read variant image');
       }
     },
     [history.commit, notify]
+  );
+
+  const clearCompareVariantSlot = useCallback(
+    (variantId: string, slot: CompareMediaSlot) => {
+      history.commit('Clear Variant Media', (prev) => ({
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: prev.compareState.variants.map((v) => {
+            if (v.id !== variantId) return v;
+            const nextOverrides: CompareVariantOverrides = { ...v.overrides };
+            if (slot === 'avatar') {
+              nextOverrides.avatarUrl = '';
+              delete nextOverrides.avatarTransform;
+            } else if (slot === 'banner') {
+              nextOverrides.bannerUrl = '';
+              delete nextOverrides.bannerTransform;
+            } else if (slot === 'articleCover') {
+              nextOverrides.articleCoverUrl = '';
+              delete nextOverrides.articleCoverTransform;
+            } else if (slot === 'linkImage') {
+              nextOverrides.linkImageUrl = '';
+              delete nextOverrides.linkImageTransform;
+            } else {
+              nextOverrides.postMediaUrls = [];
+              delete nextOverrides.postMediaTransforms;
+            }
+            return { ...v, overrides: nextOverrides };
+          }),
+        },
+      }));
+    },
+    [history.commit]
+  );
+
+  const resetCompareVariantSlot = useCallback(
+    (variantIds: string[], slot: CompareMediaSlot) => {
+      const idSet = new Set(variantIds);
+      history.commit('Reset Variant Media', (prev) => ({
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: prev.compareState.variants.map((v) => {
+            if (!idSet.has(v.id)) return v;
+            const nextOverrides: CompareVariantOverrides = { ...v.overrides };
+            if (slot === 'avatar') {
+              delete nextOverrides.avatarUrl;
+              delete nextOverrides.avatarTransform;
+            } else if (slot === 'banner') {
+              delete nextOverrides.bannerUrl;
+              delete nextOverrides.bannerTransform;
+            } else if (slot === 'articleCover') {
+              delete nextOverrides.articleCoverUrl;
+              delete nextOverrides.articleCoverTransform;
+            } else if (slot === 'linkImage') {
+              delete nextOverrides.linkImageUrl;
+              delete nextOverrides.linkImageTransform;
+            } else {
+              delete nextOverrides.postMediaUrls;
+              delete nextOverrides.postMediaTransforms;
+            }
+            return { ...v, overrides: nextOverrides };
+          }),
+        },
+      }));
+      notify('Reset to inherited');
+    },
+    [history.commit, notify]
+  );
+
+  const updateCompareVariantSlides = useCallback(
+    (
+      variantId: string,
+      nextSlides: string[],
+      label: string,
+      nextTransforms?: Record<number, MediaTransform> | null
+    ) => {
+      history.commit(label, (prev) => ({
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: prev.compareState.variants.map((v) => {
+            if (v.id !== variantId) return v;
+            const nextOverrides: CompareVariantOverrides = {
+              ...v.overrides,
+              postMediaUrls: [...nextSlides],
+            };
+            if (nextTransforms === null) {
+              delete nextOverrides.postMediaTransforms;
+            } else if (nextTransforms !== undefined) {
+              if (Object.keys(nextTransforms).length > 0) {
+                nextOverrides.postMediaTransforms = nextTransforms;
+              } else {
+                delete nextOverrides.postMediaTransforms;
+              }
+            }
+            return { ...v, overrides: nextOverrides };
+          }),
+        },
+      }));
+    },
+    [history.commit]
+  );
+
+  // Coalesced per-variant & per-slide media transform handlers (strictly isolated)
+  const handleVariantTransformStart = useCallback(
+    (label: string) => {
+      variantSliderActiveRef.current = true;
+      history.beginTransaction(label);
+    },
+    [history.beginTransaction]
+  );
+
+  const handleVariantTransformEnd = useCallback(() => {
+    if (!variantSliderActiveRef.current) return;
+    variantSliderActiveRef.current = false;
+    history.endTransaction((before, after) => before.compareState === after.compareState);
+  }, [history.endTransaction]);
+
+  const updateVariantTransform = useCallback(
+    (
+      variantIds: string[],
+      slot: CompareMediaSlot,
+      patch: Partial<MediaTransform>,
+      slideIndex = 0,
+      discrete = false
+    ) => {
+      if (variantIds.length === 0) return;
+      const idSet = new Set(variantIds);
+      const updater = (prev: StudioDocument): StudioDocument => {
+        let anyChanged = false;
+        const nextVariants = prev.compareState.variants.map((v) => {
+          if (!idSet.has(v.id)) return v;
+          const base = resolveVariantMediaTransform(v.overrides, slot, prev.media, slideIndex);
+          const nextT: MediaTransform = {
+            zoom: patch.zoom ?? base.zoom,
+            panX: patch.panX ?? base.panX,
+            panY: patch.panY ?? base.panY,
+          };
+          if (
+            Math.abs(nextT.zoom - base.zoom) < 0.0001 &&
+            nextT.panX === base.panX &&
+            nextT.panY === base.panY &&
+            (slot === 'avatar'
+              ? Boolean(v.overrides.avatarTransform)
+              : slot === 'banner'
+              ? Boolean(v.overrides.bannerTransform)
+              : slot === 'articleCover'
+              ? Boolean(v.overrides.articleCoverTransform)
+              : slot === 'linkImage'
+              ? Boolean(v.overrides.linkImageTransform)
+              : Boolean(v.overrides.postMediaTransforms?.[slideIndex]))
+          ) {
+            return v;
+          }
+          anyChanged = true;
+          const nextOverrides: CompareVariantOverrides = { ...v.overrides };
+          if (slot === 'avatar') nextOverrides.avatarTransform = nextT;
+          else if (slot === 'banner') nextOverrides.bannerTransform = nextT;
+          else if (slot === 'articleCover') nextOverrides.articleCoverTransform = nextT;
+          else if (slot === 'linkImage') nextOverrides.linkImageTransform = nextT;
+          else {
+            nextOverrides.postMediaTransforms = {
+              ...(v.overrides.postMediaTransforms ?? {}),
+              [slideIndex]: nextT,
+            };
+          }
+          return { ...v, overrides: nextOverrides };
+        });
+        if (!anyChanged) return prev;
+        return {
+          ...prev,
+          compareState: { ...prev.compareState, variants: nextVariants },
+        };
+      };
+
+      if (!discrete && variantSliderActiveRef.current) {
+        history.previewTransaction(updater, 'Adjust Variant Image');
+      } else {
+        history.commit('Adjust Variant Image', updater);
+      }
+    },
+    [history.commit, history.previewTransaction]
+  );
+
+  const resetVariantTransform = useCallback(
+    (variantIds: string[], slot: CompareMediaSlot, slideIndex = 0) => {
+      if (variantIds.length === 0) return;
+      const idSet = new Set(variantIds);
+      history.commit('Reset Variant Framing', (prev) => ({
+        ...prev,
+        compareState: {
+          ...prev.compareState,
+          variants: prev.compareState.variants.map((v) => {
+            if (!idSet.has(v.id)) return v;
+            const nextOverrides: CompareVariantOverrides = { ...v.overrides };
+            if (slot === 'avatar') {
+              nextOverrides.avatarTransform = { ...DEFAULT_MEDIA_TRANSFORM };
+            } else if (slot === 'banner') {
+              nextOverrides.bannerTransform = { ...DEFAULT_MEDIA_TRANSFORM };
+            } else if (slot === 'articleCover') {
+              nextOverrides.articleCoverTransform = { ...DEFAULT_MEDIA_TRANSFORM };
+            } else if (slot === 'linkImage') {
+              nextOverrides.linkImageTransform = { ...DEFAULT_MEDIA_TRANSFORM };
+            } else {
+              nextOverrides.postMediaTransforms = {
+                ...(v.overrides.postMediaTransforms ?? {}),
+                [slideIndex]: { ...DEFAULT_MEDIA_TRANSFORM },
+              };
+            }
+            return { ...v, overrides: nextOverrides };
+          }),
+        },
+      }));
+    },
+    [history.commit]
+  );
+
+  const applyVariantToStudio = useCallback(
+    (variantId: string) => {
+      const idx = compareState.variants.findIndex((v) => v.id === variantId);
+      if (idx === -1) return;
+      const tag = `#${String(idx + 1).padStart(2, '0')}`;
+      didEditMediaRef.current = true;
+      didEditPostMediaRef.current = true;
+
+      history.commit(`Apply ${tag} to Studio`, (prev) => {
+        const v = prev.compareState.variants.find((item) => item.id === variantId);
+        if (!v) return prev;
+        const o = v.overrides;
+
+        const nextMedia: MediaAssetState = { ...prev.media };
+        if (o.avatarUrl !== undefined) {
+          nextMedia.pfpUrl = o.avatarUrl;
+          nextMedia.pfpSample = 'custom';
+          nextMedia.pfpName = `${v.label}-avatar`;
+        }
+        if (o.avatarUrl !== undefined || o.avatarTransform) {
+          const avT = resolveVariantMediaTransform(o, 'avatar', prev.media);
+          nextMedia.pfpZoom = avT.zoom;
+          nextMedia.pfpPanX = avT.panX;
+          nextMedia.pfpPanY = avT.panY;
+        }
+
+        if (o.bannerUrl !== undefined) {
+          nextMedia.bannerUrl = o.bannerUrl;
+          nextMedia.bannerIsCustom = true;
+          nextMedia.bannerName = `${v.label}-banner`;
+        }
+        if (o.bannerUrl !== undefined || o.bannerTransform) {
+          const bnT = resolveVariantMediaTransform(o, 'banner', prev.media);
+          nextMedia.bannerZoom = bnT.zoom;
+          nextMedia.bannerPanX = bnT.panX;
+          nextMedia.bannerPanY = bnT.panY;
+        }
+
+        if (o.postMediaUrls !== undefined && v.formatType !== 'carousel') {
+          nextMedia.postImageUrl = o.postMediaUrls[0] ?? null;
+          nextMedia.postImageName = o.postMediaUrls[0] ? `${v.label}-post` : null;
+        }
+
+        const nextIdentity: ProfileIdentity = {
+          ...prev.identity,
+          ...(o.displayName !== undefined ? { displayName: o.displayName } : {}),
+          ...(o.handle !== undefined ? { handle: o.handle } : {}),
+          ...(o.bio !== undefined ? { bio: o.bio } : {}),
+          ...(o.badgeType !== undefined ? { verified: o.badgeType } : {}),
+        };
+
+        const nextContent: SampleContent = {
+          ...prev.content,
+          ...(o.postText !== undefined ? { tweetText: o.postText } : {}),
+        };
+
+        let nextPost = prev.postState;
+        if (
+          o.postMediaUrls !== undefined ||
+          o.articleCoverUrl !== undefined ||
+          o.articleTitle !== undefined ||
+          o.linkImageUrl !== undefined ||
+          o.linkTitle !== undefined ||
+          o.linkDomain !== undefined ||
+          o.postText !== undefined
+        ) {
+          nextPost = {
+            ...prev.postState,
+            ...(o.postText !== undefined ? { postText: o.postText } : {}),
+            ...(o.postMediaUrls !== undefined && v.formatType === 'carousel'
+              ? {
+                  carouselSlides: o.postMediaUrls.map((url, sIdx) => ({
+                    id: `applied-${Date.now()}-${sIdx}`,
+                    url,
+                    name: `${v.label}-slide-${sIdx + 1}`,
+                    width: 1080,
+                    height: 1350,
+                  })),
+                  activeSlideIndex: 0,
+                }
+              : {}),
+            ...(o.postMediaUrls !== undefined && v.formatType !== 'carousel' && o.postMediaUrls[0]
+              ? {
+                  singleMedia: {
+                    ...prev.postState.singleMedia,
+                    url: o.postMediaUrls[0],
+                    name: `${v.label}-post`,
+                  },
+                }
+              : {}),
+            article: {
+              ...prev.postState.article,
+              ...(o.articleCoverUrl !== undefined ? { coverUrl: o.articleCoverUrl } : {}),
+              ...(o.articleTitle !== undefined ? { headline: o.articleTitle } : {}),
+            },
+            linkCard: {
+              ...prev.postState.linkCard,
+              ...(o.linkImageUrl !== undefined ? { imageUrl: o.linkImageUrl } : {}),
+              ...(o.linkTitle !== undefined ? { title: o.linkTitle } : {}),
+              ...(o.linkDomain !== undefined ? { domain: o.linkDomain } : {}),
+            },
+          };
+        }
+
+        return {
+          ...prev,
+          media: nextMedia,
+          identity: nextIdentity,
+          content: nextContent,
+          postState: nextPost,
+        };
+      });
+      notifyUndoable(`Applied ${tag} to Studio`);
+    },
+    [compareState.variants, history.commit, notifyUndoable]
   );
 
   const handleAddCompareFiles = useCallback(
@@ -2061,6 +2575,14 @@ export default function App() {
           onSpawnFormatMatrix={spawnFormatMatrix}
           onSplitBulkCopyToVariants={splitBulkCopyToVariants}
           onUploadVariantMedia={handleUploadVariantMedia}
+          onClearVariantMediaSlot={clearCompareVariantSlot}
+          onResetVariantMediaSlot={resetCompareVariantSlot}
+          onUpdateVariantSlides={updateCompareVariantSlides}
+          onVariantTransformStart={handleVariantTransformStart}
+          onVariantTransformEnd={handleVariantTransformEnd}
+          onUpdateVariantTransform={updateVariantTransform}
+          onResetVariantTransform={resetVariantTransform}
+          onApplyVariantToStudio={applyVariantToStudio}
           onAddCompareFiles={handleAddCompareFiles}
           onCreateVariantsFromImages={createVariantsFromImages}
           onApplyImagesToVariant={applyImagesToVariant}
