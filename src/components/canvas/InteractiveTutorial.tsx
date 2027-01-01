@@ -22,7 +22,7 @@ export interface TourStepConfig {
 
 function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="mx-0.5 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-[4px] border border-[#2E2E36] bg-[#18181D] px-1 align-middle font-mono text-[10px] font-medium tabular-nums text-[#E4E4E7]">
+    <kbd className="mx-0.5 inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-[4px] border border-[var(--xs-border)] bg-[var(--xs-kbd-bg)] px-1 align-middle font-mono text-[10px] font-medium tabular-nums text-[var(--xs-text-body)]">
       {children}
     </kbd>
   );
@@ -263,11 +263,12 @@ export function InteractiveTutorial({
         data-canvas-hud="true"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={onResume}
-        className="fixed bottom-16 left-3 z-[155] inline-flex h-8 items-center gap-2 rounded-full border border-[#27272E] bg-[#111114]/95 px-3 text-[12px] font-medium text-[#FAFAFA] shadow-2xl backdrop-blur-xl transition-colors hover:border-[#3F3F46] md:bottom-4 md:left-4"
+        style={{ boxShadow: 'var(--xs-shadow-hud)' }}
+        className="fixed bottom-16 left-3 z-[155] inline-flex h-8 items-center gap-2 rounded-full border border-[var(--xs-border)] bg-[var(--xs-popover-bg)] px-3 text-[12px] font-medium text-[var(--xs-text)] backdrop-blur-xl transition-colors hover:border-[var(--xs-border-strong)] md:bottom-4 md:left-4"
       >
-        <Play className="h-3 w-3 text-[#A1A1AA]" strokeWidth={1.6} />
+        <Play className="h-3 w-3 text-[var(--xs-text-secondary)]" strokeWidth={1.6} />
         <span>Tour</span>
-        <span className="font-mono text-[11px] tabular-nums text-[#71717A]">
+        <span className="font-mono text-[11px] tabular-nums text-[var(--xs-text-muted)]">
           {stepIndex + 1}/{STUDIO_TOUR_STEPS.length}
         </span>
       </button>,
@@ -285,7 +286,7 @@ export function InteractiveTutorial({
       {step.showCanvasDropHint && (
         <div
           data-export-ignore="true"
-          className="pointer-events-none fixed inset-x-6 bottom-24 top-20 mx-auto hidden max-w-[780px] rounded-[24px] border border-dashed border-[#FAFAFA]/14 sm:block"
+          className="pointer-events-none fixed inset-x-6 bottom-24 top-20 mx-auto hidden max-w-[780px] rounded-[24px] border border-dashed border-[var(--xs-border-strong)] opacity-70 sm:block"
         />
       )}
 
@@ -293,15 +294,16 @@ export function InteractiveTutorial({
       {targetRect && (
         <div
           data-export-ignore="true"
-          className="pointer-events-none fixed rounded-[14px] border border-[#FAFAFA]/80 shadow-[0_0_0_1px_rgba(255,255,255,0.18),0_0_24px_rgba(255,255,255,0.10)] transition-all duration-200 ease-out"
+          className="pointer-events-none fixed rounded-[14px] border border-[var(--xs-spotlight-ring)] transition-all duration-200 ease-out"
           style={{
             left: Math.round(targetRect.left - SPOTLIGHT_PAD),
             top: Math.round(targetRect.top - SPOTLIGHT_PAD),
             width: Math.round(targetRect.width + SPOTLIGHT_PAD * 2),
             height: Math.round(targetRect.height + SPOTLIGHT_PAD * 2),
+            boxShadow: '0 0 0 1px var(--xs-spotlight-ring), 0 0 22px rgba(59,130,246,0.16)',
           }}
         >
-          <span className="absolute inset-0 animate-pulse rounded-[14px] border border-[#FAFAFA]/35" />
+          <span className="absolute inset-0 animate-pulse rounded-[14px] border border-[var(--xs-spotlight-ring)] opacity-45" />
         </div>
       )}
 
@@ -318,17 +320,18 @@ export function InteractiveTutorial({
           left: cardPos.left,
           top: cardPos.top,
           visibility: cardPos.ready ? 'visible' : 'hidden',
+          boxShadow: 'var(--xs-shadow-popover)',
         }}
-        className="pointer-events-auto fixed w-[min(300px,calc(100vw-24px))] rounded-xl border border-[#222227] bg-[#111114]/95 p-3.5 shadow-2xl backdrop-blur-xl transition-[left,top] duration-200 ease-out"
+        className="pointer-events-auto fixed w-[min(300px,calc(100vw-24px))] rounded-xl border border-[var(--xs-border)] bg-[var(--xs-popover-bg)] p-3.5 backdrop-blur-xl transition-[left,top] duration-200 ease-out"
       >
         {/* Top row: step counter, completion check, minimize, skip */}
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] font-medium tabular-nums text-[#71717A]">
+            <span className="font-mono text-[11px] font-medium tabular-nums text-[var(--xs-text-muted)]">
               {stepIndex + 1} / {STUDIO_TOUR_STEPS.length}
             </span>
             {stepCompleted && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-[1px] text-[10px] font-medium text-emerald-400">
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-[1px] text-[10px] font-medium text-[var(--xs-success-text)]">
                 <Check className="h-2.5 w-2.5" strokeWidth={2.2} />
                 Done
               </span>
@@ -340,7 +343,7 @@ export function InteractiveTutorial({
               onClick={onMinimize}
               title="Minimize tour"
               aria-label="Minimize tour"
-              className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
             >
               <Minus className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
@@ -348,7 +351,7 @@ export function InteractiveTutorial({
               type="button"
               onClick={onSkip}
               title="Skip tour"
-              className="inline-flex h-6 items-center gap-0.5 rounded-[6px] px-1.5 text-[11px] font-medium text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+              className="inline-flex h-6 items-center gap-0.5 rounded-[6px] px-1.5 text-[11px] font-medium text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
             >
               <span>Skip</span>
               <X className="h-3 w-3" strokeWidth={1.5} />
@@ -358,8 +361,8 @@ export function InteractiveTutorial({
 
         {/* Title & 1-sentence instruction */}
         <div className="space-y-1">
-          <h3 className="text-[13px] font-semibold leading-tight text-[#FAFAFA]">{step.title}</h3>
-          <p className="text-[12px] leading-[18px] text-[#A1A1AA]">{step.body(isMac)}</p>
+          <h3 className="text-[13px] font-semibold leading-tight text-[var(--xs-text)]">{step.title}</h3>
+          <p className="text-[12px] leading-[18px] text-[var(--xs-text-secondary)]">{step.body(isMac)}</p>
         </div>
 
         {/* Footer controls */}
@@ -369,7 +372,7 @@ export function InteractiveTutorial({
               <button
                 type="button"
                 onClick={() => onStepChange(stepIndex - 1)}
-                className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-[#24242A] bg-[#16161B] px-2.5 text-[12px] font-medium text-[#D4D4D8] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                className="inline-flex h-7 items-center gap-1 rounded-[7px] border border-[var(--xs-border)] bg-[var(--xs-surface-alt)] px-2.5 text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.5} />
                 <span>Back</span>
@@ -382,7 +385,7 @@ export function InteractiveTutorial({
               if (isLast) onFinish();
               else onStepChange(stepIndex + 1);
             }}
-            className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-[#FAFAFA] px-3 text-[12px] font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7]"
+            className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-[var(--xs-cta-bg)] px-3 text-[12px] font-medium text-[var(--xs-cta-text)] transition-colors hover:bg-[var(--xs-cta-hover)]"
           >
             <span>{isLast ? 'Start Designing' : 'Next'}</span>
             {!isLast && <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.75} />}

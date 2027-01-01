@@ -159,6 +159,7 @@ export interface CompareBoardSectionProps {
   onExportSingleVariant: (variant: CompareVariant) => void;
   onExportVariantsRow: (variants: CompareVariant[], label: string) => void;
   onSaveVariantsToDrive: (variants: CompareVariant[], label: string) => void;
+  overlayDismissTick?: number;
 }
 
 const SURFACE_OPTIONS: { value: CompareSurfaceMode; label: string }[] = [
@@ -181,10 +182,10 @@ const FORMAT_OPTIONS: { value: ComparePostFormat; label: string }[] = [
 ];
 
 const THEME_OPTIONS: { value: CompareThemeOverride | undefined; label: string; title: string }[] = [
-  { value: undefined, label: 'Sync', title: 'Sync with global theme' },
-  { value: 'light', label: 'Light', title: 'Light mode' },
-  { value: 'dim', label: 'Dim', title: 'Dim mode' },
-  { value: 'lights-out', label: 'Dark', title: 'Lights Out mode' },
+  { value: undefined, label: 'Sync', title: 'Sync with global X theme' },
+  { value: 'light', label: 'Light', title: 'X theme: Light' },
+  { value: 'dim', label: 'Dim', title: 'X theme: Dim' },
+  { value: 'lights-out', label: 'Dark', title: 'X theme: Lights Out' },
 ];
 
 function hasCustomMediaOverride(o: CompareVariantOverrides): boolean {
@@ -894,6 +895,7 @@ interface CompareVariantCardProps {
   onApplyVariantToStudio: CompareBoardSectionProps['onApplyVariantToStudio'];
   onExportSingleVariant: (variant: CompareVariant) => void;
   onNotify: (msg: string) => void;
+  overlayDismissTick?: number;
 }
 
 const CompareVariantCard = memo(function CompareVariantCard({
@@ -933,6 +935,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
   onApplyVariantToStudio,
   onExportSingleVariant,
   onNotify,
+  overlayDismissTick,
 }: CompareVariantCardProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingUploadSlotRef = useRef<CompareMediaSlot>('post');
@@ -942,6 +945,12 @@ const CompareVariantCard = memo(function CompareVariantCard({
   const [isDragOver, setIsDragOver] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
+
+  useEffect(() => {
+    if (overlayDismissTick) {
+      setMoreOpen(false);
+    }
+  }, [overlayDismissTick]);
 
   const isWinner = variant.status === 'winner';
   const isShortlist = variant.status === 'shortlist';
@@ -1072,8 +1081,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
           <span
             className={`shrink-0 font-mono text-[11px] font-medium tabular-nums transition-colors ${
               isSelected
-                ? 'text-[#FAFAFA]'
-                : 'text-[#71717A] group-hover:text-[#A1A1AA]'
+                ? 'text-[var(--xs-text)]'
+                : 'text-[var(--xs-text-muted)] group-hover:text-[var(--xs-text-secondary)]'
             }`}
           >
             {tag}
@@ -1107,7 +1116,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
                   onStopEditLabel();
                 }
               }}
-              className="h-6 w-32 rounded-md bg-[#18181D] px-1.5 text-[12px] font-medium text-[#FAFAFA] outline-none ring-1 ring-[#3B82F6]"
+              className="h-6 w-32 rounded-md bg-[var(--xs-kbd-bg)] px-1.5 text-[12px] font-medium text-[var(--xs-text)] outline-none ring-1 ring-[#3B82F6]"
             />
           ) : (
             <button
@@ -1119,8 +1128,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
               title="Double-click to rename"
               className={`truncate text-left text-[12px] font-medium transition-opacity duration-150 ${
                 showToolbar
-                  ? 'text-[#D4D4D8] opacity-100'
-                  : 'text-[#71717A] opacity-0 group-hover:text-[#D4D4D8] group-hover:opacity-100'
+                  ? 'text-[var(--xs-text-sub)] opacity-100'
+                  : 'text-[var(--xs-text-muted)] opacity-0 group-hover:text-[var(--xs-text-sub)] group-hover:opacity-100'
               }`}
             >
               {variant.label}
@@ -1130,7 +1139,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
 
         {/* Right: Single unified floating pill (hidden at rest, revealed on hover/select) */}
         <div
-          className={`inline-flex h-7 shrink-0 items-center rounded-lg border border-[#222227] bg-[#111114]/95 shadow-lg backdrop-blur-md transition-opacity duration-150 ${
+          className={`xs-popover inline-flex h-7 shrink-0 items-center rounded-lg backdrop-blur-md transition-opacity duration-150 ${
             showToolbar
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
@@ -1151,8 +1160,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
               showEditLabel ? 'px-2.5' : 'w-7'
             } ${
               isEditOpen
-                ? 'bg-white/[0.12] text-[#FAFAFA]'
-                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+                ? 'bg-[var(--xs-active-strong)] text-[var(--xs-text)]'
+                : 'text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
@@ -1169,7 +1178,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
             )}
           </button>
 
-          <span className="h-3.5 w-px bg-[#222227]" aria-hidden="true" />
+          <span className="h-3.5 w-px bg-[var(--xs-border)]" aria-hidden="true" />
 
           {/* Triage: Shortlist · Eliminate · Apply to Studio */}
           <button
@@ -1185,8 +1194,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
             aria-label="Shortlist"
             className={`inline-flex h-7 w-7 items-center justify-center transition-colors ${
               isShortlist
-                ? 'bg-amber-500/15 text-amber-400'
-                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-amber-300'
+                ? 'bg-amber-500/15 text-[var(--xs-warn-text)]'
+                : 'text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-warn-text)]'
             }`}
           >
             <Star
@@ -1209,8 +1218,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
             aria-label={isEliminated ? 'Restore' : 'Eliminate'}
             className={`inline-flex h-7 w-7 items-center justify-center transition-colors ${
               isEliminated
-                ? 'bg-rose-500/15 text-rose-400'
-                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-rose-400'
+                ? 'bg-[var(--xs-danger-bg)] text-[var(--xs-danger-text)]'
+                : 'text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-danger-text)]'
             }`}
           >
             <XIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -1221,12 +1230,12 @@ const CompareVariantCard = memo(function CompareVariantCard({
             onClick={() => onApplyVariantToStudio(variant.id)}
             title="Apply to Studio"
             aria-label="Apply to Studio"
-            className="inline-flex h-7 w-7 items-center justify-center text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
+            className="inline-flex h-7 w-7 items-center justify-center text-[var(--xs-text-secondary)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
           >
             <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
 
-          <span className="h-3.5 w-px bg-[#222227]" aria-hidden="true" />
+          <span className="h-3.5 w-px bg-[var(--xs-border)]" aria-hidden="true" />
 
           {/* Overflow menu */}
           <button
@@ -1240,8 +1249,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
             aria-label="More actions"
             className={`inline-flex h-7 w-7 items-center justify-center rounded-r-[7px] transition-colors ${
               moreOpen
-                ? 'bg-white/[0.12] text-[#FAFAFA]'
-                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+                ? 'bg-[var(--xs-active-strong)] text-[var(--xs-text)]'
+                : 'text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]'
             }`}
           >
             <MoreHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -1259,7 +1268,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
         offset={6}
         zIndexClass="z-[120]"
         ariaLabel={`${tag} actions`}
-        className="w-[208px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+        className="xs-popover w-[208px] rounded-xl p-1.5 backdrop-blur-xl"
       >
         <button
           type="button"
@@ -1271,8 +1280,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
               true
             );
           }}
-          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium transition-colors hover:bg-white/[0.06] ${
-            isWinner ? 'text-emerald-400' : 'text-[#E4E4E7]'
+          className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium transition-colors hover:bg-[var(--xs-hover)] ${
+            isWinner ? 'text-[var(--xs-success-text)]' : 'text-[var(--xs-text-body)]'
           }`}
         >
           <Trophy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
@@ -1285,9 +1294,9 @@ const CompareVariantCard = memo(function CompareVariantCard({
             setMoreOpen(false);
             onStartEditLabel(variant.id);
           }}
-          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
         >
-          <Pencil className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+          <Pencil className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
           <span>Rename</span>
         </button>
 
@@ -1297,9 +1306,9 @@ const CompareVariantCard = memo(function CompareVariantCard({
             setMoreOpen(false);
             onDuplicateVariant(variant.id);
           }}
-          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
         >
-          <Copy className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+          <Copy className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
           <span>Duplicate</span>
         </button>
 
@@ -1309,21 +1318,21 @@ const CompareVariantCard = memo(function CompareVariantCard({
             setMoreOpen(false);
             onExportSingleVariant(variant);
           }}
-          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
         >
-          <Download className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+          <Download className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
           <span>Export PNG</span>
         </button>
 
-        <div className="my-1.5 h-px bg-[#222227]" />
+        <div className="my-1.5 h-px bg-[var(--xs-border)]" />
 
-        {/* Theme Override Selector */}
+        {/* Per-variant X Theme Override Selector */}
         <div className="px-2 pb-1.5 pt-0.5">
-          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[#71717A]">
+          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--xs-text-muted)]">
             <Palette className="h-3 w-3" strokeWidth={1.5} />
-            <span>Theme</span>
+            <span>X theme</span>
           </div>
-          <div className="grid grid-cols-4 gap-0.5 rounded-lg bg-[#09090B]/80 p-0.5">
+          <div className="grid grid-cols-4 gap-0.5 rounded-lg bg-[var(--xs-surface-track)] p-0.5">
             {THEME_OPTIONS.map((opt) => {
               const active = variant.overrides.themeOverride === opt.value;
               return (
@@ -1341,8 +1350,8 @@ const CompareVariantCard = memo(function CompareVariantCard({
                   }
                   className={`h-6 rounded-[5px] text-[11px] font-medium transition-colors ${
                     active
-                      ? 'bg-white/[0.14] text-[#FAFAFA] ring-1 ring-white/[0.10]'
-                      : 'text-[#71717A] hover:bg-white/[0.06] hover:text-[#D4D4D8]'
+                      ? 'bg-[var(--xs-active-strong)] text-[var(--xs-text)] ring-1 ring-[var(--xs-border-strong)]'
+                      : 'text-[var(--xs-text-muted)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text-sub)]'
                   }`}
                 >
                   {opt.label}
@@ -1355,7 +1364,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
         {/* Format Selector (Feed mode only) */}
         {surfaceMode === 'feed-post' && (
           <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-            <span className="text-[11px] font-medium text-[#71717A]">Format</span>
+            <span className="text-[11px] font-medium text-[var(--xs-text-muted)]">Format</span>
             <select
               value={variant.formatType ?? 'single-media'}
               onChange={(e) => {
@@ -1367,10 +1376,14 @@ const CompareVariantCard = memo(function CompareVariantCard({
                 setMoreOpen(false);
               }}
               aria-label="Variant post format"
-              className="h-7 rounded-md bg-[#18181D] px-2 text-[11px] font-medium text-[#FAFAFA] outline-none hover:bg-[#222227]"
+              className="h-7 rounded-md border border-[var(--xs-border)] bg-[var(--xs-surface-alt)] px-2 text-[11px] font-medium text-[var(--xs-text)] outline-none hover:bg-[var(--xs-hover-solid)]"
             >
               {FORMAT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value} className="bg-[#111114]">
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  className="bg-[var(--xs-surface-card)] text-[var(--xs-text)]"
+                >
                   {opt.label}
                 </option>
               ))}
@@ -1378,7 +1391,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
           </div>
         )}
 
-        <div className="my-1.5 h-px bg-[#222227]" />
+        <div className="my-1.5 h-px bg-[var(--xs-border)]" />
 
         <button
           type="button"
@@ -1417,9 +1430,9 @@ const CompareVariantCard = memo(function CompareVariantCard({
               );
             }
           }}
-          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#D4D4D8] transition-colors hover:bg-white/[0.06] disabled:opacity-35"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-sub)] transition-colors hover:bg-[var(--xs-hover)] disabled:opacity-35"
         >
-          <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+          <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
           <span>Reset to Studio</span>
         </button>
 
@@ -1429,7 +1442,7 @@ const CompareVariantCard = memo(function CompareVariantCard({
             setMoreOpen(false);
             onDeleteVariant(variant.id);
           }}
-          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-rose-400 transition-colors hover:bg-rose-500/10"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-danger-text)] transition-colors hover:bg-[var(--xs-danger-bg)]"
         >
           <Trash2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
           <span>Delete</span>
@@ -1546,13 +1559,20 @@ const CompareVariantCard = memo(function CompareVariantCard({
           )}
         </div>
 
+        {/* Crisp non-export sibling edge so white X cards pop cleanly in Light Mode */}
+        <div
+          data-export-ignore="true"
+          className="pointer-events-none absolute inset-0 z-[5] rounded-[14px]"
+          style={{ boxShadow: 'var(--xs-frame-edge)' }}
+        />
+
         {/* Per-card Drag & Drop overlay (never captured in exports) */}
         {isDragOver && (
           <div
             data-export-ignore="true"
             className="pointer-events-none absolute -inset-[3px] z-10 flex items-center justify-center rounded-[17px] bg-[#3B82F6]/12 ring-[1.5px] ring-[#3B82F6]"
           >
-            <span className="rounded-lg border border-[#3B82F6]/45 bg-[#111114]/95 px-2.5 py-1 font-mono text-[11px] font-medium text-[#FAFAFA] shadow-xl backdrop-blur-md">
+            <span className="xs-popover rounded-lg border-[#3B82F6]/45 px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--xs-text)] backdrop-blur-md">
               Replace {tag}
             </span>
           </div>
@@ -1613,11 +1633,21 @@ export function CompareBoardSection({
   onExportSingleVariant,
   onExportVariantsRow,
   onSaveVariantsToDrive,
+  overlayDismissTick,
 }: CompareBoardSectionProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
   const [openEditVariantId, setOpenEditVariantId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (overlayDismissTick) {
+      setAddOpen(false);
+      setExportOpen(false);
+      setEditingLabelId(null);
+      setOpenEditVariantId(null);
+    }
+  }, [overlayDismissTick]);
   const [contrastCache, setContrastCache] = useState<Record<string, EdgeDiagnostics>>({});
   const inFlightContrastRef = useRef<Set<string>>(new Set());
   const addBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -1678,7 +1708,7 @@ export function CompareBoardSection({
   return (
     <div
       data-canvas-bg="true"
-      className="absolute rounded-[22px] border border-[#1C1C21] bg-[#0E0E11]"
+      className="absolute rounded-[22px] border border-[var(--xs-border-subtle)] bg-[var(--xs-surface-subtle)]"
       style={{
         left: bounds.x,
         top: bounds.y,
@@ -1692,9 +1722,9 @@ export function CompareBoardSection({
         data-export-ignore="true"
         className="pointer-events-none absolute -top-9 left-0 flex items-center gap-2"
       >
-        <span className="inline-flex h-6 items-center gap-2 rounded-full border border-[#222227] bg-[#111114]/90 px-2.5 text-[12px] font-medium text-[#E4E4E7] backdrop-blur-md">
+        <span className="xs-hud inline-flex h-6 items-center gap-2 rounded-full px-2.5 text-[12px] font-medium text-[var(--xs-text-body)] backdrop-blur-md">
           <span>Compare Board</span>
-          <span className="font-mono text-[11px] tabular-nums text-[#71717A]">
+          <span className="font-mono text-[11px] tabular-nums text-[var(--xs-text-muted)]">
             {compareState.variants.length}
           </span>
         </span>
@@ -1706,7 +1736,7 @@ export function CompareBoardSection({
         data-canvas-hud="true"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
-        className="xs-scroll mb-6 flex h-11 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl border border-[#222227] bg-[#111114]/90 px-2 shadow-2xl backdrop-blur-md"
+        className="xs-scroll xs-hud mb-6 flex h-11 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl px-2 backdrop-blur-md"
       >
         {/* Surface Switcher */}
         <div className="flex shrink-0 items-center gap-0.5">
@@ -1719,8 +1749,8 @@ export function CompareBoardSection({
                 onClick={() => onUpdateConfig({ surfaceMode: opt.value })}
                 className={`h-7 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium transition-colors ${
                   active
-                    ? 'bg-white/[0.10] text-[#FAFAFA]'
-                    : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+                    ? 'bg-[var(--xs-active)] text-[var(--xs-text)]'
+                    : 'text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]'
                 }`}
               >
                 {opt.label}
@@ -1729,7 +1759,7 @@ export function CompareBoardSection({
           })}
         </div>
 
-        <span className="mx-1 h-5 w-px shrink-0 bg-[#222227]" aria-hidden="true" />
+        <span className="mx-1 h-5 w-px shrink-0 bg-[var(--xs-border)]" aria-hidden="true" />
 
         {/* Column Count */}
         <div className="flex shrink-0 items-center gap-0.5 font-mono text-[11px] tabular-nums">
@@ -1744,8 +1774,8 @@ export function CompareBoardSection({
                 onClick={() => onUpdateConfig({ columns: c })}
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-[7px] font-medium transition-colors ${
                   active
-                    ? 'bg-white/[0.10] text-[#FAFAFA]'
-                    : 'text-[#71717A] hover:bg-white/[0.06] hover:text-[#E4E4E7]'
+                    ? 'bg-[var(--xs-active)] text-[var(--xs-text)]'
+                    : 'text-[var(--xs-text-muted)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]'
                 }`}
               >
                 {c}
@@ -1754,7 +1784,7 @@ export function CompareBoardSection({
           })}
         </div>
 
-        <span className="mx-1 h-5 w-px shrink-0 bg-[#222227]" aria-hidden="true" />
+        <span className="mx-1 h-5 w-px shrink-0 bg-[var(--xs-border)]" aria-hidden="true" />
 
         {/* Filter Tabs + Hide Out Eye Toggle */}
         <div className="flex shrink-0 items-center gap-0.5">
@@ -1773,8 +1803,8 @@ export function CompareBoardSection({
                 onClick={() => onUpdateConfig({ statusFilter: opt.value })}
                 className={`h-7 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium transition-colors ${
                   active
-                    ? 'bg-white/[0.10] text-[#FAFAFA]'
-                    : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+                    ? 'bg-[var(--xs-active)] text-[var(--xs-text)]'
+                    : 'text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]'
                 }`}
               >
                 {opt.label}
@@ -1789,8 +1819,8 @@ export function CompareBoardSection({
             aria-label={compareState.hideEliminated ? 'Show eliminated' : 'Hide eliminated'}
             className={`ml-0.5 inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition-colors ${
               compareState.hideEliminated
-                ? 'bg-white/[0.10] text-[#FAFAFA]'
-                : 'text-[#71717A] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+                ? 'bg-[var(--xs-active)] text-[var(--xs-text)]'
+                : 'text-[var(--xs-text-muted)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]'
             }`}
           >
             {compareState.hideEliminated ? (
@@ -1810,7 +1840,7 @@ export function CompareBoardSection({
               setExportOpen(false);
               setAddOpen((v) => !v);
             }}
-            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-white/[0.06] px-2.5 text-[12px] font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.11]"
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--xs-hover)] px-2.5 text-[12px] font-medium text-[var(--xs-text)] transition-colors hover:bg-[var(--xs-active)]"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Add</span>
@@ -1826,7 +1856,7 @@ export function CompareBoardSection({
             offset={8}
             zIndexClass="z-[115]"
             ariaLabel="Add compare variants"
-            className="w-[216px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+            className="xs-popover w-[216px] rounded-xl p-1.5 backdrop-blur-xl"
           >
             <button
               type="button"
@@ -1834,9 +1864,9 @@ export function CompareBoardSection({
                 setAddOpen(false);
                 onAddVariant();
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.06]"
+              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text)] transition-colors hover:bg-[var(--xs-hover)]"
             >
-              <Plus className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+              <Plus className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
               <span>Blank variant</span>
             </button>
 
@@ -1847,9 +1877,9 @@ export function CompareBoardSection({
                   setAddOpen(false);
                   batchFileInputRef.current?.click();
                 }}
-                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
               >
-                <Upload className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <Upload className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                 <span>Upload images</span>
               </button>
             )}
@@ -1860,14 +1890,14 @@ export function CompareBoardSection({
                 setAddOpen(false);
                 onPasteToCompare();
               }}
-              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+              className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
             >
-              <Clipboard className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+              <Clipboard className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
               <span>Paste clipboard</span>
             </button>
 
             {(onSpawnThemeMatrix || onSpawnFormatMatrix || onOpenBulkCopy) && (
-              <div className="my-1.5 h-px bg-[#222227]" />
+              <div className="my-1.5 h-px bg-[var(--xs-border)]" />
             )}
 
             {onSpawnThemeMatrix && (
@@ -1877,9 +1907,9 @@ export function CompareBoardSection({
                   setAddOpen(false);
                   onSpawnThemeMatrix();
                 }}
-                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
               >
-                <Layers className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <Layers className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                 <span>Theme matrix</span>
               </button>
             )}
@@ -1891,9 +1921,9 @@ export function CompareBoardSection({
                   setAddOpen(false);
                   onSpawnFormatMatrix();
                 }}
-                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
               >
-                <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                 <span>All formats</span>
               </button>
             )}
@@ -1905,9 +1935,9 @@ export function CompareBoardSection({
                   setAddOpen(false);
                   onOpenBulkCopy();
                 }}
-                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06]"
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)]"
               >
-                <Type className="h-3.5 w-3.5 shrink-0 text-[#A1A1AA]" strokeWidth={1.5} />
+                <Type className="h-3.5 w-3.5 shrink-0 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                 <span>Split bulk copy…</span>
               </button>
             )}
@@ -1934,7 +1964,7 @@ export function CompareBoardSection({
               setAddOpen(false);
               setExportOpen((v) => !v);
             }}
-            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#FAFAFA] px-3 text-[12px] font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7]"
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--xs-cta-bg)] px-3 text-[12px] font-medium text-[var(--xs-cta-text)] transition-colors hover:bg-[var(--xs-cta-hover)]"
           >
             <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Export</span>
@@ -1950,7 +1980,7 @@ export function CompareBoardSection({
             offset={8}
             zIndexClass="z-[115]"
             ariaLabel="Compare export options"
-            className="w-[216px] rounded-xl border border-[#222227] bg-[#111114]/95 p-1.5 shadow-2xl backdrop-blur-xl"
+            className="xs-popover w-[216px] rounded-xl p-1.5 backdrop-blur-xl"
           >
             <button
               type="button"
@@ -1959,10 +1989,10 @@ export function CompareBoardSection({
                 setExportOpen(false);
                 onExportVariantsRow(visibleVariants, 'visible');
               }}
-              className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06] disabled:opacity-35"
+              className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)] disabled:opacity-35"
             >
               <span>Visible row PNG</span>
-              <span className="font-mono text-[11px] tabular-nums text-[#71717A]">
+              <span className="font-mono text-[11px] tabular-nums text-[var(--xs-text-muted)]">
                 {visibleVariants.length}
               </span>
             </button>
@@ -1973,10 +2003,10 @@ export function CompareBoardSection({
                 setExportOpen(false);
                 onExportVariantsRow(shortlistVariants, 'shortlist');
               }}
-              className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06] disabled:opacity-35"
+              className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)] disabled:opacity-35"
             >
               <span>Shortlist row PNG</span>
-              <span className="font-mono text-[11px] tabular-nums text-[#71717A]">
+              <span className="font-mono text-[11px] tabular-nums text-[var(--xs-text-muted)]">
                 {shortlistVariants.length}
               </span>
             </button>
@@ -1987,7 +2017,7 @@ export function CompareBoardSection({
                 setExportOpen(false);
                 onExportVariantsRow(winnerVariants, 'winners');
               }}
-              className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-left text-[12px] font-medium text-emerald-400 transition-colors hover:bg-white/[0.06] disabled:opacity-35"
+              className="flex h-8 w-full items-center justify-between rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-success-text)] transition-colors hover:bg-[var(--xs-hover)] disabled:opacity-35"
             >
               <span>Winners row PNG</span>
               <span className="font-mono text-[11px] tabular-nums">
@@ -1996,7 +2026,7 @@ export function CompareBoardSection({
             </button>
             {GOOGLE_DRIVE_EXPORT_ENABLED && (
               <>
-                <div className="my-1.5 h-px bg-[#222227]" />
+                <div className="my-1.5 h-px bg-[var(--xs-border)]" />
                 <button
                   type="button"
                   disabled={
@@ -2017,9 +2047,9 @@ export function CompareBoardSection({
                         : { list: visibleVariants, label: 'compare' };
                     onSaveVariantsToDrive(target.list, target.label);
                   }}
-                  className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[#E4E4E7] transition-colors hover:bg-white/[0.06] disabled:opacity-35"
+                  className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-[12px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-hover)] disabled:opacity-35"
                 >
-                  <HardDrive className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <HardDrive className="h-3.5 w-3.5 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                   <span>Save to Drive</span>
                 </button>
               </>
@@ -2032,13 +2062,13 @@ export function CompareBoardSection({
       {visibleVariants.length === 0 ? (
         <div
           data-export-ignore="true"
-          className="flex h-[240px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#242429] bg-[#0B0B0E]"
+          className="flex h-[240px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-sunken)]"
         >
-          <span className="text-[13px] font-medium text-[#71717A]">No matching variants</span>
+          <span className="text-[13px] font-medium text-[var(--xs-text-muted)]">No matching variants</span>
           <button
             type="button"
             onClick={() => onUpdateConfig({ statusFilter: 'all', hideEliminated: false })}
-            className="h-8 rounded-lg bg-white/[0.06] px-3 text-[12px] font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.11]"
+            className="h-8 rounded-lg bg-[var(--xs-hover)] px-3 text-[12px] font-medium text-[var(--xs-text)] transition-colors hover:bg-[var(--xs-active)]"
           >
             Show all
           </button>
@@ -2100,6 +2130,7 @@ export function CompareBoardSection({
                 onApplyVariantToStudio={onApplyVariantToStudio}
                 onExportSingleVariant={onExportSingleVariant}
                 onNotify={onNotify}
+                overlayDismissTick={overlayDismissTick}
               />
             );
           })}

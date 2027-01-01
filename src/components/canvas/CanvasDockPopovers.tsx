@@ -148,15 +148,19 @@ function MiniSwitch({
       onClick={() => onChange(!checked)}
       className="flex w-full items-center justify-between py-0.5 text-left"
     >
-      <span className="xs-ui-caption font-medium text-[#FAFAFA]">{label}</span>
+      <span className="xs-ui-caption font-medium text-[var(--xs-text)]">{label}</span>
       <span
         className={`relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border transition-colors duration-150 ${
-          checked ? 'border-[#FAFAFA] bg-[#FAFAFA]' : 'border-[#24242A] bg-[#121215]'
+          checked
+            ? 'border-[var(--xs-cta-bg)] bg-[var(--xs-cta-bg)]'
+            : 'border-[var(--xs-border)] bg-[var(--xs-surface-sunken)]'
         }`}
       >
         <span
           className={`h-3 w-3 rounded-full transition-transform duration-150 ${
-            checked ? 'translate-x-[15px] bg-[#09090B]' : 'translate-x-[2px] bg-[#71717A]'
+            checked
+              ? 'translate-x-[15px] bg-[var(--xs-cta-text)]'
+              : 'translate-x-[2px] bg-[var(--xs-text-muted)]'
           }`}
         />
       </span>
@@ -291,13 +295,13 @@ export function CanvasDockPopovers({
     <div
       role="dialog"
       aria-label={`${titleMap[openPopover]} controls`}
-      className="pointer-events-auto flex max-h-[min(560px,calc(100vh-148px))] w-[min(308px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-md"
+      className="xs-popover pointer-events-auto flex max-h-[min(560px,calc(100vh-148px))] w-[min(308px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl backdrop-blur-xl"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
     >
       {/* Popover header */}
-      <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#1C1C21] px-3.5">
-        <span className="xs-ui-label text-[#FAFAFA]">{titleMap[openPopover]}</span>
+      <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--xs-border)] px-3.5">
+        <span className="xs-ui-label text-[var(--xs-text)]">{titleMap[openPopover]}</span>
         <div className="flex items-center gap-2">
           {openPopover === 'media' && (
             <SegmentedControl<'A' | 'B'>
@@ -315,7 +319,7 @@ export function CanvasDockPopovers({
             type="button"
             onClick={onClose}
             aria-label="Close popover"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
           >
             <X className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
@@ -329,28 +333,28 @@ export function CanvasDockPopovers({
             {selectedCompareVariants.length > 0 && (
               <div
                 data-export-ignore="true"
-                className="flex items-center gap-1 rounded-[9px] border border-[#242429] bg-[#0B0B0E] p-0.5"
+                className="flex items-center gap-1 rounded-[9px] border border-[var(--xs-border)] bg-[var(--xs-surface-track)] p-0.5"
               >
                 <button
                   type="button"
                   onClick={() => setMediaScope('variant')}
                   className={`xs-ui-caption flex-1 rounded-[7px] px-2 py-1 font-medium transition-colors ${
                     mediaScope === 'variant'
-                      ? 'bg-[#222227] text-[#FAFAFA]'
-                      : 'text-[#71717A] hover:text-[#E4E4E7]'
+                      ? 'bg-[var(--xs-active)] text-[var(--xs-text)]'
+                      : 'text-[var(--xs-text-muted)] hover:text-[var(--xs-text)]'
                   }`}
                 >
                   {singleSelectedCompare ? (
                     <>
                       Editing{' '}
-                      <span className="xs-mono-tech text-[#93C5FD]">
+                      <span className="xs-mono-tech text-[var(--xs-accent-text)]">
                         #{String(singleSelectedCompare.index + 1).padStart(2, '0')}
                       </span>
                     </>
                   ) : (
                     <>
                       Editing{' '}
-                      <span className="xs-mono-tech text-[#93C5FD]">
+                      <span className="xs-mono-tech text-[var(--xs-accent-text)]">
                         {selectedCompareVariants.length}
                       </span>{' '}
                       selected
@@ -362,8 +366,8 @@ export function CanvasDockPopovers({
                   onClick={() => setMediaScope('global')}
                   className={`xs-ui-caption flex-1 rounded-[7px] px-2 py-1 font-medium transition-colors ${
                     mediaScope === 'global'
-                      ? 'bg-[#222227] text-[#FAFAFA]'
-                      : 'text-[#71717A] hover:text-[#E4E4E7]'
+                      ? 'bg-[var(--xs-active)] text-[var(--xs-text)]'
+                      : 'text-[var(--xs-text-muted)] hover:text-[var(--xs-text)]'
                   }`}
                 >
                   Global Studio
@@ -429,13 +433,13 @@ export function CanvasDockPopovers({
             {/* Avatar */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Avatar</span>
-                <span className="xs-mono-tech text-[#71717A]">1:1</span>
+                <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Avatar</span>
+                <span className="xs-mono-tech text-[var(--xs-text-muted)]">1:1</span>
               </div>
 
               <div className="flex items-center gap-3">
                 <div
-                  className="h-12 w-12 shrink-0 overflow-hidden border border-[#222227] bg-[#09090B]"
+                  className="h-12 w-12 shrink-0 overflow-hidden border border-[var(--xs-border)] bg-[var(--xs-surface-sunken)]"
                   style={{ borderRadius: isGold ? 9 : '9999px' }}
                 >
                   <img
@@ -453,9 +457,9 @@ export function CanvasDockPopovers({
                     <button
                       type="button"
                       onClick={() => pfpInputRef.current?.click()}
-                      className="xs-ui-caption inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#16161A] font-medium text-[#FAFAFA] transition-colors hover:border-[#3F3F46]"
+                      className="xs-ui-caption inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-surface-raised)] font-medium text-[var(--xs-text)] transition-colors hover:border-[var(--xs-border-strong)]"
                     >
-                      <Upload className="h-3 w-3 text-[#A1A1AA]" strokeWidth={1.5} />
+                      <Upload className="h-3 w-3 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                       <span>Replace</span>
                     </button>
                     <button
@@ -463,7 +467,7 @@ export function CanvasDockPopovers({
                       onClick={() => onPasteIntoSlot('avatar')}
                       title="Paste avatar from clipboard"
                       aria-label="Paste avatar"
-                      className="xs-ui-caption inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[#242429] bg-[#16161A] text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                      className="xs-ui-caption inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-surface-raised)] text-[var(--xs-text-secondary)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                     >
                       <Clipboard className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -471,7 +475,7 @@ export function CanvasDockPopovers({
                       type="button"
                       onClick={onRevertPfp}
                       title="Reset avatar"
-                      className="xs-ui-caption inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+                      className="xs-ui-caption inline-flex h-7 items-center gap-1 rounded-[8px] px-2 text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
                     >
                       <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
                     </button>
@@ -512,15 +516,15 @@ export function CanvasDockPopovers({
                       title={`${item.key}: ${item.res.ratio.toFixed(1)}:1 contrast`}
                       className={`xs-mono-tech inline-flex flex-1 items-center justify-center gap-1 rounded-[6px] border py-1 ${
                         isLow
-                          ? 'border-amber-500/25 bg-amber-500/10 text-amber-400'
-                          : 'border-[#1C1C21] bg-[#141418] text-[#A1A1AA]'
+                          ? 'border-[var(--xs-warn-border)] bg-[var(--xs-warn-bg)] text-[var(--xs-warn-text)]'
+                          : 'border-[var(--xs-border)] bg-[var(--xs-surface-alt)] text-[var(--xs-text-secondary)]'
                       }`}
                     >
                       <span>{item.key}</span>
                       {isLow ? (
                         <AlertTriangle className="h-2.5 w-2.5" strokeWidth={1.75} />
                       ) : (
-                        <Check className="h-2.5 w-2.5 text-emerald-400" strokeWidth={2} />
+                        <Check className="h-2.5 w-2.5 text-[var(--xs-success-text)]" strokeWidth={2} />
                       )}
                     </span>
                   );
@@ -565,18 +569,18 @@ export function CanvasDockPopovers({
               </div>
             </section>
 
-            <div className="h-px bg-[#1C1C21]" />
+            <div className="h-px bg-[var(--xs-border)]" />
 
             {/* Banner */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Banner</span>
+                <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Banner</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onPasteIntoSlot('banner')}
                     title="Paste banner from clipboard"
-                    className="xs-ui-caption inline-flex items-center gap-1 rounded-[6px] border border-[#242429] bg-[#16161A] px-2 py-0.5 text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                    className="xs-ui-caption inline-flex items-center gap-1 rounded-[6px] border border-[var(--xs-border)] bg-[var(--xs-surface-raised)] px-2 py-0.5 text-[var(--xs-text-secondary)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                   >
                     <Clipboard className="h-3.5 w-3.5" strokeWidth={1.5} />
                     <span>Paste</span>
@@ -584,7 +588,7 @@ export function CanvasDockPopovers({
                   <button
                     type="button"
                     onClick={onRevertBanner}
-                    className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                    className="xs-ui-caption inline-flex items-center gap-1 text-[var(--xs-text-muted)] transition-colors hover:text-[var(--xs-text)]"
                   >
                     <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
                     <span>Reset</span>
@@ -598,7 +602,7 @@ export function CanvasDockPopovers({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') bannerInputRef.current?.click();
                 }}
-                className="group relative aspect-[3/1] w-full cursor-pointer overflow-hidden rounded-[8px] border border-[#242429] bg-[#09090B] hover:border-[#3F3F46]"
+                className="group relative aspect-[3/1] w-full cursor-pointer overflow-hidden rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-surface-sunken)] hover:border-[var(--xs-border-strong)]"
               >
                 <img
                   src={media.bannerUrl}
@@ -610,7 +614,7 @@ export function CanvasDockPopovers({
                   }}
                 />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
-                  <span className="xs-ui-caption inline-flex items-center gap-1 rounded-[6px] bg-[#FAFAFA] px-2.5 py-1 font-medium text-[#09090B]">
+                  <span className="xs-ui-caption inline-flex items-center gap-1 rounded-[6px] bg-white px-2.5 py-1 font-medium text-[#09090B]">
                     <Upload className="h-3 w-3" strokeWidth={1.75} />
                     Replace
                   </span>
@@ -665,17 +669,17 @@ export function CanvasDockPopovers({
               </div>
             </section>
 
-            <div className="h-px bg-[#1C1C21]" />
+            <div className="h-px bg-[var(--xs-border)]" />
 
             {/* Feed Post Image */}
             <section className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Feed image</span>
+                <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Feed image</span>
                 {media.postImageUrl && (
                   <button
                     type="button"
                     onClick={onRemovePostImage}
-                    className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] hover:text-rose-400"
+                    className="xs-ui-caption inline-flex items-center gap-1 text-[var(--xs-text-muted)] hover:text-[var(--xs-danger-text)]"
                   >
                     <Trash2 className="h-3 w-3" strokeWidth={1.5} />
                     <span>Remove</span>
@@ -686,7 +690,7 @@ export function CanvasDockPopovers({
                 <button
                   type="button"
                   onClick={() => postInputRef.current?.click()}
-                  className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-alt)] font-medium text-[var(--xs-text-secondary)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                 >
                   <ImagePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
                   <span>{media.postImageUrl ? 'Replace image' : 'Attach image'}</span>
@@ -695,7 +699,7 @@ export function CanvasDockPopovers({
                   type="button"
                   onClick={() => onPasteIntoSlot('post')}
                   title="Paste image from clipboard"
-                  className="xs-ui-caption inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#242429] bg-[#16161A] px-2.5 font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  className="xs-ui-caption inline-flex h-8 items-center gap-1 rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-surface-raised)] px-2.5 font-medium text-[var(--xs-text-secondary)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                 >
                   <Clipboard className="h-3.5 w-3.5" strokeWidth={1.5} />
                   <span>Paste</span>
@@ -714,13 +718,13 @@ export function CanvasDockPopovers({
               />
             </section>
 
-            <div className="h-px bg-[#1C1C21]" />
+            <div className="h-px bg-[var(--xs-border)]" />
 
             {/* Carousel slides uploader & reorder list */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Carousel slides</span>
-                <span className="xs-mono-tech text-[#71717A]">
+                <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Carousel slides</span>
+                <span className="xs-mono-tech text-[var(--xs-text-muted)]">
                   {postState.carouselSlides.length}/20
                 </span>
               </div>
@@ -728,7 +732,7 @@ export function CanvasDockPopovers({
               <button
                 type="button"
                 onClick={() => carouselAddRef.current?.click()}
-                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-alt)] font-medium text-[var(--xs-text-secondary)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
               >
                 <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
                 <span>Add slides</span>
@@ -779,23 +783,23 @@ export function CanvasDockPopovers({
                         overSlideIdx === idx && dragSlideIdx !== idx
                           ? 'bg-[#3B82F6]/15 ring-1 ring-[#3B82F6]/60'
                           : isActive
-                          ? 'bg-[#1C1C21]'
-                          : 'hover:bg-[#16161A]'
+                          ? 'bg-[var(--xs-active)]'
+                          : 'hover:bg-[var(--xs-hover)]'
                       }`}
                     >
-                      <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-[#52525B]" strokeWidth={1.5} />
-                      <span className="xs-mono-tech w-4 shrink-0 text-[#71717A]">
+                      <GripVertical className="h-3.5 w-3.5 shrink-0 cursor-grab text-[var(--xs-text-muted)]" strokeWidth={1.5} />
+                      <span className="xs-mono-tech w-4 shrink-0 text-[var(--xs-text-muted)]">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       <img
                         src={slide.url}
                         alt={slide.name}
-                        className="h-7 w-7 shrink-0 rounded-[4px] border border-[#242429] object-cover"
+                        className="h-7 w-7 shrink-0 rounded-[4px] border border-[var(--xs-border)] object-cover"
                       />
-                      <span className="min-w-0 flex-1 truncate text-[12px] text-[#E4E4E7]">
+                      <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--xs-text-body)]">
                         {slide.name}
                       </span>
-                      <span className={`xs-mono-tech shrink-0 ${cropped ? 'text-amber-400' : 'text-[#71717A]'}`}>
+                      <span className={`xs-mono-tech shrink-0 ${cropped ? 'text-[var(--xs-warn-text)]' : 'text-[var(--xs-text-muted)]'}`}>
                         {diag.ratioLabel}
                       </span>
                       <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
@@ -806,7 +810,7 @@ export function CanvasDockPopovers({
                             carouselReplaceRefs.current[slide.id]?.click();
                           }}
                           title="Replace slide"
-                          className="inline-flex h-5 w-5 items-center justify-center rounded text-[#A1A1AA] hover:text-[#FAFAFA]"
+                          className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--xs-text-secondary)] hover:text-[var(--xs-text)]"
                         >
                           <RefreshCw className="h-2.5 w-2.5" strokeWidth={1.5} />
                         </button>
@@ -831,7 +835,7 @@ export function CanvasDockPopovers({
                             onDeleteCarouselSlide(idx);
                           }}
                           title="Delete slide"
-                          className="inline-flex h-5 w-5 items-center justify-center rounded text-[#A1A1AA] hover:text-rose-400 disabled:opacity-25"
+                          className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--xs-text-secondary)] hover:text-[var(--xs-danger-text)] disabled:opacity-25"
                         >
                           <Trash2 className="h-2.5 w-2.5" strokeWidth={1.5} />
                         </button>
@@ -849,7 +853,7 @@ export function CanvasDockPopovers({
         {openPopover === 'profile' && (
           <div className="space-y-3">
             <label className="block space-y-1">
-              <span className="xs-ui-caption text-[#71717A]">Name</span>
+              <span className="xs-ui-caption text-[var(--xs-text-muted)]">Name</span>
               <input
                 type="text"
                 value={identity.displayName}
@@ -858,21 +862,21 @@ export function CanvasDockPopovers({
               />
             </label>
             <label className="block space-y-1">
-              <span className="xs-ui-caption text-[#71717A]">Handle</span>
-              <div className="flex items-center rounded-[8px] border border-[#222227] bg-[#121215] px-2.5 focus-within:border-[#52525B]">
-                <span className="xs-ui-body text-[#71717A]">@</span>
+              <span className="xs-ui-caption text-[var(--xs-text-muted)]">Handle</span>
+              <div className="flex items-center rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-input-bg)] px-2.5 focus-within:border-[var(--xs-border-focus)]">
+                <span className="xs-ui-body text-[var(--xs-text-muted)]">@</span>
                 <input
                   type="text"
                   value={identity.handle}
                   onChange={(e) =>
                     onIdentityChange({ handle: e.target.value.replace(/^@/, '') })
                   }
-                  className="xs-ui-body w-full bg-transparent py-1.5 pl-1 text-[#FAFAFA] outline-none"
+                  className="xs-ui-body w-full bg-transparent py-1.5 pl-1 text-[var(--xs-text)] outline-none"
                 />
               </div>
             </label>
             <div className="space-y-1">
-              <span className="xs-ui-caption text-[#71717A]">Verification badge</span>
+              <span className="xs-ui-caption text-[var(--xs-text-muted)]">Verification badge</span>
               <SegmentedControl<VerifiedBadgeType>
                 fullWidth
                 size="xs"
@@ -889,10 +893,10 @@ export function CanvasDockPopovers({
             </div>
             <label className="block space-y-1">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption text-[#71717A]">Bio</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Bio</span>
                 <span
                   className={`xs-mono-tech ${
-                    identity.bio.length > 160 ? 'text-amber-400' : 'text-[#71717A]'
+                    identity.bio.length > 160 ? 'text-[var(--xs-warn-text)]' : 'text-[var(--xs-text-muted)]'
                   }`}
                 >
                   {identity.bio.length}/160
@@ -907,7 +911,7 @@ export function CanvasDockPopovers({
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <label className="block space-y-1">
-                <span className="xs-ui-caption text-[#71717A]">Location</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Location</span>
                 <input
                   type="text"
                   value={identity.location}
@@ -916,7 +920,7 @@ export function CanvasDockPopovers({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="xs-ui-caption text-[#71717A]">Website</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Website</span>
                 <input
                   type="text"
                   value={identity.website}
@@ -926,7 +930,7 @@ export function CanvasDockPopovers({
               </label>
             </div>
             <label className="block space-y-1">
-              <span className="xs-ui-caption text-[#71717A]">Joined</span>
+              <span className="xs-ui-caption text-[var(--xs-text-muted)]">Joined</span>
               <input
                 type="text"
                 value={identity.joinDate}
@@ -936,7 +940,7 @@ export function CanvasDockPopovers({
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <label className="block space-y-1">
-                <span className="xs-ui-caption text-[#71717A]">Following</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Following</span>
                 <input
                   type="text"
                   value={identity.following}
@@ -945,7 +949,7 @@ export function CanvasDockPopovers({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="xs-ui-caption text-[#71717A]">Followers</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Followers</span>
                 <input
                   type="text"
                   value={identity.followers}
@@ -954,11 +958,11 @@ export function CanvasDockPopovers({
                 />
               </label>
             </div>
-            <div className="flex justify-end border-t border-[#1C1C21] pt-2.5">
+            <div className="flex justify-end border-t border-[var(--xs-border)] pt-2.5">
               <button
                 type="button"
                 onClick={onResetIdentity}
-                className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                className="xs-ui-caption inline-flex items-center gap-1 text-[var(--xs-text-muted)] transition-colors hover:text-[var(--xs-text)]"
               >
                 <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
                 <span>Reset profile</span>
@@ -971,7 +975,7 @@ export function CanvasDockPopovers({
           <div className="space-y-4">
             {/* Focus format switcher */}
             <div className="space-y-1.5">
-              <span className="xs-ui-caption text-[#71717A]">Format</span>
+              <span className="xs-ui-caption text-[var(--xs-text-muted)]">Format</span>
               <SegmentedControl<PostFormatId>
                 fullWidth
                 size="xs"
@@ -990,7 +994,7 @@ export function CanvasDockPopovers({
             </div>
 
             <div className="space-y-2.5">
-              <span className="xs-ui-caption text-[#71717A]">Carousel layout</span>
+              <span className="xs-ui-caption text-[var(--xs-text-muted)]">Carousel layout</span>
               <SegmentedControl<CarouselMode>
                 fullWidth
                 size="xs"
@@ -1004,7 +1008,7 @@ export function CanvasDockPopovers({
               />
             </div>
 
-            <div className="space-y-2.5 rounded-[10px] border border-[#1C1C21] bg-[#141418] p-2.5">
+            <div className="space-y-2.5 rounded-[10px] border border-[var(--xs-border)] bg-[var(--xs-surface-alt)] p-2.5">
               <MiniSwitch
                 label="Mobile Liquid Glass bar"
                 checked={postState.liquidGlassEnabled}
@@ -1034,12 +1038,12 @@ export function CanvasDockPopovers({
               />
             </div>
 
-            <div className="h-px bg-[#1C1C21]" />
+            <div className="h-px bg-[var(--xs-border)]" />
 
             {/* Post copy */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption text-[#71717A]">Post copy</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Post copy</span>
                 <SegmentedControl<PostLengthMode>
                   size="xs"
                   ariaLabel="Post length"
@@ -1060,7 +1064,7 @@ export function CanvasDockPopovers({
                 className="xs-input resize-y"
               />
               <div className="flex items-center justify-between">
-                <span className="xs-mono-tech text-[#71717A]">
+                <span className="xs-mono-tech text-[var(--xs-text-muted)]">
                   {foldInfo.charCount} chars
                 </span>
                 {foldInfo.shouldFold && (
@@ -1078,9 +1082,9 @@ export function CanvasDockPopovers({
             </div>
 
             {/* Article controls */}
-            <div className="space-y-2 border-t border-[#1C1C21] pt-3">
+            <div className="space-y-2 border-t border-[var(--xs-border)] pt-3">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption font-medium text-[#FAFAFA]">X Article</span>
+                <span className="xs-ui-caption font-medium text-[var(--xs-text)]">X Article</span>
                 <SegmentedControl<'card' | 'reader'>
                   size="xs"
                   ariaLabel="Article view"
@@ -1102,7 +1106,7 @@ export function CanvasDockPopovers({
               <button
                 type="button"
                 onClick={() => articleRef.current?.click()}
-                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                className="xs-ui-caption flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-alt)] text-[var(--xs-text-secondary)] hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
               >
                 <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
                 <span>Replace article cover</span>
@@ -1121,7 +1125,7 @@ export function CanvasDockPopovers({
             </div>
 
             {/* Link & Quote controls */}
-            <div className="space-y-2 border-t border-[#1C1C21] pt-3">
+            <div className="space-y-2 border-t border-[var(--xs-border)] pt-3">
               <MiniSwitch
                 label="Link card"
                 checked={postState.linkCard.enabled}
@@ -1132,7 +1136,7 @@ export function CanvasDockPopovers({
                   <button
                     type="button"
                     onClick={() => linkRef.current?.click()}
-                    className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                    className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-alt)] text-[var(--xs-text-secondary)] hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                   >
                     <Upload className="h-3 w-3" strokeWidth={1.5} />
                     <span>Link image</span>
@@ -1160,7 +1164,7 @@ export function CanvasDockPopovers({
                   <button
                     type="button"
                     onClick={() => quoteRef.current?.click()}
-                    className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                    className="xs-ui-caption flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-alt)] text-[var(--xs-text-secondary)] hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                   >
                     <ImagePlus className="h-3 w-3" strokeWidth={1.5} />
                     <span>{postState.quotePost.imageUrl ? 'Replace quote media' : 'Quote media'}</span>
@@ -1169,7 +1173,7 @@ export function CanvasDockPopovers({
                     <button
                       type="button"
                       onClick={() => onQuotePostChange({ imageUrl: null, imageName: null })}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#242429] text-[#A1A1AA] hover:text-rose-400"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--xs-border)] text-[var(--xs-text-secondary)] hover:text-[var(--xs-danger-text)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -1190,9 +1194,9 @@ export function CanvasDockPopovers({
             </div>
 
             {/* Feed, Reply & DM Copy */}
-            <div className="space-y-2.5 border-t border-[#1C1C21] pt-3">
+            <div className="space-y-2.5 border-t border-[var(--xs-border)] pt-3">
               <label className="block space-y-1">
-                <span className="xs-ui-caption text-[#71717A]">Timeline post</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Timeline post</span>
                 <textarea
                   rows={2}
                   value={content.tweetText}
@@ -1201,7 +1205,7 @@ export function CanvasDockPopovers({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="xs-ui-caption text-[#71717A]">Reply copy</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">Reply copy</span>
                 <input
                   type="text"
                   value={content.replyText}
@@ -1210,7 +1214,7 @@ export function CanvasDockPopovers({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="xs-ui-caption text-[#71717A]">DM message</span>
+                <span className="xs-ui-caption text-[var(--xs-text-muted)]">DM message</span>
                 <input
                   type="text"
                   value={content.dmMessage}
@@ -1221,7 +1225,7 @@ export function CanvasDockPopovers({
               <div className="grid grid-cols-4 gap-1.5">
                 {(['replies', 'reposts', 'likes', 'views'] as const).map((k) => (
                   <label key={k} className="block space-y-1">
-                    <span className="block truncate text-[11px] capitalize text-[#71717A]">
+                    <span className="block truncate text-[11px] capitalize text-[var(--xs-text-muted)]">
                       {k}
                     </span>
                     <input
@@ -1237,7 +1241,7 @@ export function CanvasDockPopovers({
                 <button
                   type="button"
                   onClick={onResetContent}
-                  className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] hover:text-[#FAFAFA]"
+                  className="xs-ui-caption inline-flex items-center gap-1 text-[var(--xs-text-muted)] hover:text-[var(--xs-text)]"
                 >
                   <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
                   <span>Reset copy</span>
@@ -1252,8 +1256,8 @@ export function CanvasDockPopovers({
             {/* Surface mode */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Surface</span>
-                <span className="xs-mono-tech text-[#71717A]">
+                <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Surface</span>
+                <span className="xs-mono-tech text-[var(--xs-text-muted)]">
                   {compareState.variants.length} items
                 </span>
               </div>
@@ -1276,8 +1280,8 @@ export function CanvasDockPopovers({
                       onClick={() => onUpdateCompareConfig({ surfaceMode: opt.value })}
                       className={`h-7 rounded-[7px] border text-[12px] font-medium transition-colors ${
                         active
-                          ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
-                          : 'border-[#222227] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]'
+                          ? 'border-[var(--xs-cta-bg)] bg-[var(--xs-cta-bg)] text-[var(--xs-cta-text)]'
+                          : 'border-[var(--xs-border)] bg-[var(--xs-surface-alt)] text-[var(--xs-text-secondary)] hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]'
                       }`}
                     >
                       {opt.label}
@@ -1292,15 +1296,15 @@ export function CanvasDockPopovers({
               <button
                 type="button"
                 onClick={onBatchPasteToCompare}
-                className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#16161A] font-medium text-[#FAFAFA] transition-colors hover:border-[#3F3F46]"
+                className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-surface-raised)] font-medium text-[var(--xs-text)] transition-colors hover:border-[var(--xs-border-strong)]"
               >
-                <Clipboard className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+                <Clipboard className="h-3.5 w-3.5 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                 <span>Batch Paste</span>
               </button>
               <button
                 type="button"
                 onClick={() => compareFilesRef.current?.click()}
-                className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[#2A2A32] bg-[#141418] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-alt)] font-medium text-[var(--xs-text-secondary)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
               >
                 <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
                 <span>Add Files</span>
@@ -1318,37 +1322,37 @@ export function CanvasDockPopovers({
               />
             </div>
 
-            <div className="h-px bg-[#1C1C21]" />
+            <div className="h-px bg-[var(--xs-border)]" />
 
             {/* Matrix spawners */}
             <div className="space-y-2">
-              <span className="xs-ui-caption font-medium text-[#FAFAFA]">Quick Matrix</span>
+              <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Quick Matrix</span>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={onSpawnThemeMatrix}
-                  className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#141418] font-medium text-[#E4E4E7] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-surface-alt)] font-medium text-[var(--xs-text-body)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                 >
-                  <Layers className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <Layers className="h-3.5 w-3.5 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                   <span>Theme Matrix</span>
                 </button>
                 <button
                   type="button"
                   onClick={onSpawnFormatMatrix}
-                  className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[#242429] bg-[#141418] font-medium text-[#E4E4E7] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+                  className="xs-ui-caption inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] border border-[var(--xs-border)] bg-[var(--xs-surface-alt)] font-medium text-[var(--xs-text-body)] transition-colors hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
                 >
-                  <LayoutGrid className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+                  <LayoutGrid className="h-3.5 w-3.5 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
                   <span>Format Matrix</span>
                 </button>
               </div>
             </div>
 
-            <div className="h-px bg-[#1C1C21]" />
+            <div className="h-px bg-[var(--xs-border)]" />
 
             {/* Bulk copy split */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="xs-ui-caption font-medium text-[#FAFAFA]">Bulk Copy Split</span>
+                <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Bulk Copy Split</span>
                 <SegmentedControl<'postText' | 'bio' | 'displayName'>
                   size="xs"
                   ariaLabel="Bulk copy target slot"
@@ -1375,13 +1379,13 @@ export function CanvasDockPopovers({
                   onSplitBulkCopyToVariants(bulkCopySlot, bulkCopyText);
                   setBulkCopyText('');
                 }}
-                className="xs-ui-caption flex h-8 w-full items-center justify-center rounded-[8px] bg-[#FAFAFA] font-medium text-[#09090B] transition-opacity hover:opacity-90 disabled:opacity-35"
+                className="xs-ui-caption flex h-8 w-full items-center justify-center rounded-[8px] bg-[var(--xs-cta-bg)] font-medium text-[var(--xs-cta-text)] transition-colors hover:bg-[var(--xs-cta-hover)] disabled:opacity-35"
               >
                 Split Lines
               </button>
             </div>
 
-            <div className="h-px bg-[#1C1C21]" />
+            <div className="h-px bg-[var(--xs-border)]" />
 
             {/* Cleanup */}
             <div className="flex items-center justify-between">
@@ -1389,7 +1393,7 @@ export function CanvasDockPopovers({
                 type="button"
                 disabled={eliminatedCount === 0}
                 onClick={onClearEliminatedVariants}
-                className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-rose-400 disabled:opacity-35"
+                className="xs-ui-caption inline-flex items-center gap-1 text-[var(--xs-text-muted)] transition-colors hover:text-[var(--xs-danger-text)] disabled:opacity-35"
               >
                 <Trash2 className="h-3 w-3" strokeWidth={1.5} />
                 <span>Clear Out ({eliminatedCount})</span>
@@ -1397,7 +1401,7 @@ export function CanvasDockPopovers({
               <button
                 type="button"
                 onClick={onResetCompareBoard}
-                className="xs-ui-caption inline-flex items-center gap-1 text-[#71717A] transition-colors hover:text-[#FAFAFA]"
+                className="xs-ui-caption inline-flex items-center gap-1 text-[var(--xs-text-muted)] transition-colors hover:text-[var(--xs-text)]"
               >
                 <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
                 <span>Reset Compare</span>

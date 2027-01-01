@@ -21,8 +21,26 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('xstage_app_theme_v1') || 'dark';
+          var isLight =
+            pref === 'light' ||
+            (pref === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: light)').matches);
+          var resolved = isLight ? 'light' : 'dark';
+          var root = document.documentElement;
+          root.classList.toggle('dark', resolved === 'dark');
+          root.classList.toggle('light', resolved === 'light');
+          root.dataset.appTheme = resolved;
+          root.style.colorScheme = resolved;
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#09090B] text-[#FAFAFA] antialiased selection:bg-[#FAFAFA]/20 selection:text-[#FAFAFA]">
+  <body class="bg-[var(--xs-canvas)] text-[var(--xs-text)] antialiased selection:bg-[var(--xs-selection-bg)] selection:text-[var(--xs-text)]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

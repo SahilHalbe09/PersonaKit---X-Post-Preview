@@ -102,18 +102,18 @@ export function CompareVariantEditPopover({
       zIndexClass="z-[120]"
       role="dialog"
       ariaLabel={`${tag} Edit`}
-      className="flex max-h-[min(560px,calc(100vh-24px))] w-[304px] flex-col rounded-xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-xl"
+      className="xs-popover flex max-h-[min(560px,calc(100vh-24px))] w-[304px] flex-col rounded-xl backdrop-blur-xl"
     >
       {/* Unified Header: index + Media | Adjust tabs + close */}
       <div
         data-export-ignore="true"
-        className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-[#222227] px-3"
+        className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-[var(--xs-border)] px-3"
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="font-mono text-[11px] font-medium tabular-nums text-[#71717A]">
+          <span className="font-mono text-[11px] font-medium tabular-nums text-[var(--xs-text-muted)]">
             {tag}
           </span>
-          <span className="h-3.5 w-px bg-[#222227]" aria-hidden="true" />
+          <span className="h-3.5 w-px bg-[var(--xs-border)]" aria-hidden="true" />
           <SegmentedControl<CompareEditTab>
             size="xs"
             bare
@@ -130,7 +130,7 @@ export function CompareVariantEditPopover({
           type="button"
           onClick={onClose}
           aria-label="Close edit popover"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#71717A] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>
@@ -170,7 +170,7 @@ export function CompareVariantEditPopover({
       {/* Footer */}
       <div
         data-export-ignore="true"
-        className="shrink-0 border-t border-[#222227] p-2.5"
+        className="shrink-0 border-t border-[var(--xs-border)] p-2.5"
       >
         <button
           type="button"
@@ -178,7 +178,7 @@ export function CompareVariantEditPopover({
             onApplyToStudio(variant.id);
             onClose();
           }}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[#FAFAFA] text-[12px] font-medium text-[#09090B] transition-colors hover:bg-[#E4E4E7]"
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--xs-cta-bg)] text-[12px] font-medium text-[var(--xs-cta-text)] transition-colors hover:bg-[var(--xs-cta-hover)]"
         >
           <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.75} />
           <span>Apply to Studio</span>

@@ -69,6 +69,7 @@ import {
   type StudioDocument,
   type TrackedPostState,
 } from './hooks/useStudioHistory';
+import { useAppTheme } from './hooks/useAppTheme';
 
 const IDB_MEDIA_KEY = 'xstage_media_v2';
 const IDB_POST_MEDIA_KEY = 'xstage_post_media_v2';
@@ -589,6 +590,7 @@ export default function App() {
   const [viewFilter, setViewFilter] = useState<ViewFilter>(initialRef.current.viewFilter);
   const [showSafeZones, setShowSafeZones] = useState<boolean>(initialRef.current.showSafeZones);
   const [mobileScrollOffset, setMobileScrollOffset] = useState<number>(0);
+  const { appThemePref, resolvedAppTheme, setAppTheme, toggleAppTheme } = useAppTheme();
 
   // Unified Figma-grade Undo / Redo history (max depth 50, lifted above routing)
   const history = useStudioHistory(initialDoc);
@@ -2499,12 +2501,20 @@ export default function App() {
           content={content}
           postState={fullPostState}
           initialTheme={theme}
+          appThemePref={appThemePref}
+          resolvedAppTheme={resolvedAppTheme}
+          onSetAppTheme={setAppTheme}
+          onToggleAppTheme={toggleAppTheme}
           onOpenStudio={() => navigate('/studio')}
           onOpenPosts={() => navigate('/studio?mode=posts')}
           onGoHome={() => navigate('/')}
         />
       ) : (
         <InfiniteCanvasStudio
+          appThemePref={appThemePref}
+          resolvedAppTheme={resolvedAppTheme}
+          onSetAppTheme={setAppTheme}
+          onToggleAppTheme={toggleAppTheme}
           initialMode={studioMode}
           media={media}
           defaultMedia={defaultMedia}

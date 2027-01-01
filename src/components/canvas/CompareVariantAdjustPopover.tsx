@@ -235,7 +235,7 @@ export function CompareVariantAdjustEditor({
       {/* Per-slide pills for multi-image carousels */}
       {isCarouselPost && slides.length > 1 && (
         <div className="flex items-center justify-between gap-2">
-          <span className="xs-ui-caption text-[#71717A]">Slide</span>
+          <span className="xs-ui-caption text-[var(--xs-text-muted)]">Slide</span>
           <div className="flex flex-wrap items-center gap-1">
             {slides.map((_, idx) => {
               const active = idx === safeSlideIdx;
@@ -250,8 +250,8 @@ export function CompareVariantAdjustEditor({
                   onClick={() => handleSelectSlide(idx)}
                   className={`relative inline-flex h-6 min-w-[24px] items-center justify-center rounded-[6px] border px-1.5 font-mono text-[11px] font-medium tabular-nums transition-colors ${
                     active
-                      ? 'border-[#FAFAFA] bg-[#FAFAFA] text-[#09090B]'
-                      : 'border-[#242429] bg-[#141418] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]'
+                      ? 'border-[var(--xs-cta-bg)] bg-[var(--xs-cta-bg)] text-[var(--xs-cta-text)]'
+                      : 'border-[var(--xs-border)] bg-[var(--xs-surface-alt)] text-[var(--xs-text-secondary)] hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]'
                   }`}
                 >
                   {idx + 1}
@@ -269,8 +269,8 @@ export function CompareVariantAdjustEditor({
       )}
 
       {/* Preview thumbnail reflecting exact zoom + X/Y transform */}
-      <div className="relative rounded-[10px] border border-[#1E1E24] bg-[#09090B] p-2">
-        <div className={`overflow-hidden border border-[#242429] bg-[#111114] ${thumbAspect}`}>
+      <div className="relative rounded-[10px] border border-[var(--xs-border)] bg-[var(--xs-surface-sunken)] p-2">
+        <div className={`overflow-hidden border border-[var(--xs-border)] bg-[var(--xs-surface-card)] ${thumbAspect}`}>
           {previewUrl ? (
             <img
               src={previewUrl}
@@ -283,7 +283,7 @@ export function CompareVariantAdjustEditor({
               }}
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-[11px] text-[#52525B]">
+            <div className="flex h-full w-full items-center justify-center text-[11px] text-[var(--xs-text-muted)]">
               No image
             </div>
           )}
@@ -291,7 +291,7 @@ export function CompareVariantAdjustEditor({
         <div className="mt-2 flex items-center justify-between">
           <span
             className={`inline-flex items-center gap-1 font-mono text-[10px] ${
-              stateLabel === 'Custom' ? 'text-[#93C5FD]' : 'text-[#71717A]'
+              stateLabel === 'Custom' ? 'text-[var(--xs-accent-text)]' : 'text-[var(--xs-text-muted)]'
             }`}
           >
             {stateLabel === 'Custom' && (
@@ -303,7 +303,7 @@ export function CompareVariantAdjustEditor({
             type="button"
             disabled={isDefault && !explicit}
             onClick={() => onResetTransform([variant.id], slot, safeSlideIdx)}
-            className="inline-flex h-7 items-center gap-1 rounded-[7px] px-2 text-[11px] font-medium text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA] disabled:opacity-35"
+            className="inline-flex h-7 items-center gap-1 rounded-[7px] px-2 text-[11px] font-medium text-[var(--xs-text-secondary)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)] disabled:opacity-35"
           >
             <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
             <span>Reset</span>
@@ -438,13 +438,13 @@ export function CompareMultiAdjustEditor({
       )}
 
       <div className="flex items-center justify-between">
-        <span className="xs-mono-tech text-[11px] text-[#A1A1AA]">
+        <span className="xs-mono-tech text-[11px] text-[var(--xs-text-secondary)]">
           {variants.length} selected
         </span>
         <button
           type="button"
           onClick={() => onResetTransform(ids, slot, 0)}
-          className="inline-flex h-5 items-center gap-1 rounded-[5px] px-1.5 text-[11px] font-medium text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          className="inline-flex h-5 items-center gap-1 rounded-[5px] px-1.5 text-[11px] font-medium text-[var(--xs-text-secondary)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
         >
           <RotateCcw className="h-2.5 w-2.5" strokeWidth={1.5} />
           <span>Reset</span>
@@ -521,19 +521,19 @@ export function CompareVariantAdjustPopover({
       zIndexClass="z-[120]"
       role="dialog"
       ariaLabel={`${tag} · Adjust`}
-      className="flex max-h-[min(520px,calc(100vh-24px))] w-[272px] flex-col rounded-xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-xl"
+      className="xs-popover flex max-h-[min(520px,calc(100vh-24px))] w-[272px] flex-col rounded-xl backdrop-blur-xl"
     >
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#1E1E24] px-3">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--xs-border)] px-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="xs-mono-tech text-[11px] font-medium text-[#93C5FD]">{tag}</span>
-          <span className="xs-ui-label text-[#71717A]">·</span>
-          <span className="xs-ui-label truncate text-[#FAFAFA]">Adjust</span>
+          <span className="xs-mono-tech text-[11px] font-medium text-[var(--xs-accent-text)]">{tag}</span>
+          <span className="xs-ui-label text-[var(--xs-text-muted)]">·</span>
+          <span className="xs-ui-label truncate text-[var(--xs-text)]">Adjust</span>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close adjust popover"
-          className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>
@@ -543,14 +543,14 @@ export function CompareVariantAdjustPopover({
         <CompareVariantAdjustEditor {...editorProps} />
       </div>
 
-      <div className="shrink-0 border-t border-[#1E1E24] px-2.5 py-2">
+      <div className="shrink-0 border-t border-[var(--xs-border)] px-2.5 py-2">
         <button
           type="button"
           onClick={() => {
             onApplyToStudio(editorProps.variant.id);
             onClose();
           }}
-          className="xs-ui-caption inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-[7px] bg-[#FAFAFA] font-medium text-[#09090B] transition-opacity hover:opacity-90"
+          className="xs-ui-caption inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-[7px] bg-[var(--xs-cta-bg)] font-medium text-[var(--xs-cta-text)] transition-colors hover:bg-[var(--xs-cta-hover)]"
         >
           <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.8} />
           <span>Apply to Studio</span>

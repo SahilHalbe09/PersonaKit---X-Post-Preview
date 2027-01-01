@@ -37,7 +37,7 @@ export function SegmentedControl<T extends string>({
       className={`inline-flex items-center ${
         bare
           ? 'gap-0.5'
-          : 'gap-0.5 rounded-lg border border-[#222227] bg-[#0D0D10] p-0.5'
+          : 'gap-0.5 rounded-lg border border-[var(--xs-border)] bg-[var(--xs-surface-track)] p-0.5'
       } ${fullWidth ? 'w-full' : ''}`}
     >
       {options.map((opt) => {
@@ -51,7 +51,7 @@ export function SegmentedControl<T extends string>({
             aria-label={iconOnly ? opt.label : undefined}
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#3F3F46] ${
+            className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--xs-border-strong)] ${
               fullWidth ? 'flex-1' : ''
             } ${
               iconOnly
@@ -66,9 +66,9 @@ export function SegmentedControl<T extends string>({
             } ${
               active
                 ? variant === 'solid'
-                  ? 'bg-[#FAFAFA] text-[#09090B]'
-                  : 'bg-white/[0.10] text-[#FAFAFA]'
-                : 'text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]'
+                  ? 'bg-[var(--xs-cta-bg)] text-[var(--xs-cta-text)]'
+                  : 'bg-[var(--xs-active)] text-[var(--xs-text)] shadow-xs'
+                : 'text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]'
             }`}
           >
             {opt.icon}
@@ -108,18 +108,18 @@ export function SliderRow({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-[#71717A]">{label}</span>
+        <span className="text-[11px] font-medium text-[var(--xs-text-muted)]">{label}</span>
         <div className="flex items-center gap-2">
           {onReset && (
             <button
               type="button"
               onClick={onReset}
-              className="text-[10px] text-[#52525B] transition-colors hover:text-[#D4D4D8]"
+              className="text-[10px] text-[var(--xs-text-muted)] transition-colors hover:text-[var(--xs-text)]"
             >
               Reset
             </button>
           )}
-          <span className="font-mono text-[11px] tabular-nums text-[#A1A1AA]">
+          <span className="font-mono text-[11px] tabular-nums text-[var(--xs-text-secondary)]">
             {displayValue}
           </span>
         </div>
@@ -158,7 +158,8 @@ export function Toast({
       role="status"
       aria-live="polite"
       data-canvas-hud="true"
-      className={`fixed z-[120] flex items-center gap-2.5 rounded-[10px] border border-[#27272E] bg-[#111114]/95 px-3.5 py-2 text-[12px] font-medium text-[#FAFAFA] shadow-2xl backdrop-blur-md transition-opacity duration-150 ${
+      style={{ boxShadow: 'var(--xs-shadow-popover)' }}
+      className={`fixed z-[120] flex items-center gap-2.5 rounded-[10px] border border-[var(--xs-border)] bg-[var(--xs-popover-bg)] px-3.5 py-2 text-[12px] font-medium text-[var(--xs-text)] backdrop-blur-xl transition-opacity duration-150 ${
         actionLabel && onAction
           ? 'bottom-16 left-3 lg:bottom-4 lg:left-4'
           : 'bottom-16 left-1/2 -translate-x-1/2 sm:bottom-20'
@@ -167,11 +168,11 @@ export function Toast({
       <span>{message}</span>
       {actionLabel && onAction && (
         <>
-          <span className="h-3.5 w-px bg-[#27272E]" aria-hidden="true" />
+          <span className="h-3.5 w-px bg-[var(--xs-border)]" aria-hidden="true" />
           <button
             type="button"
             onClick={onAction}
-            className="rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold text-[#FAFAFA] transition-colors hover:bg-[#222227]"
+            className="rounded-[6px] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--xs-text)] transition-colors hover:bg-[var(--xs-hover)]"
           >
             {actionLabel}
           </button>

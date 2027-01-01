@@ -7,11 +7,133 @@
   --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* App Chrome Semantic Tokens (strictly decoupled from .x-mockup-surface) */
+:root,
+html.dark {
+  --xs-canvas: #09090B;
+  --xs-landing-bg: #09090B;
+  --xs-dot: rgba(255, 255, 255, 0.045);
+  --xs-surface: #0F0F12;
+  --xs-surface-subtle: #0E0E11;
+  --xs-surface-sunken: #0C0C0E;
+  --xs-surface-track: #0D0D10;
+  --xs-surface-card: #111114;
+  --xs-surface-alt: #141418;
+  --xs-surface-raised: #16161A;
+  --xs-hud-bg: rgba(17, 17, 20, 0.90);
+  --xs-popover-bg: rgba(17, 17, 20, 0.95);
+  --xs-header-bg: rgba(9, 9, 11, 0.92);
+  --xs-input-bg: #121215;
+  --xs-input-focus-bg: #151519;
+  --xs-kbd-bg: #18181D;
+  --xs-border: #222227;
+  --xs-border-subtle: #1C1C21;
+  --xs-border-panel: #242429;
+  --xs-border-dashed: #2A2A32;
+  --xs-border-strong: #3F3F46;
+  --xs-border-focus: #52525B;
+  --xs-hover: rgba(255, 255, 255, 0.06);
+  --xs-hover-solid: #1C1C21;
+  --xs-active: rgba(255, 255, 255, 0.10);
+  --xs-active-strong: rgba(255, 255, 255, 0.14);
+  --xs-text: #FAFAFA;
+  --xs-text-body: #E4E4E7;
+  --xs-text-sub: #D4D4D8;
+  --xs-text-secondary: #A1A1AA;
+  --xs-text-muted: #71717A;
+  --xs-text-faint: #52525B;
+  --xs-cta-bg: #FAFAFA;
+  --xs-cta-hover: #E4E4E7;
+  --xs-cta-text: #09090B;
+  --xs-scrim: rgba(0, 0, 0, 0.55);
+  --xs-shadow-hud: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --xs-shadow-popover: 0 24px 64px rgba(0, 0, 0, 0.65);
+  --xs-frame-edge: 0 0 0 0 transparent;
+  --xs-section-bg: rgba(17, 17, 20, 0.35);
+  --xs-section-border: rgba(255, 255, 255, 0.07);
+  --xs-selection-ring: rgba(250, 250, 250, 0.65);
+  --xs-selection-bg: rgba(250, 250, 250, 0.20);
+  --xs-spotlight-ring: rgba(250, 250, 250, 0.85);
+  --xs-scroll-thumb: rgba(255, 255, 255, 0.08);
+  --xs-scroll-thumb-hover: rgba(255, 255, 255, 0.16);
+  --xs-slider-track: #222227;
+  --xs-slider-thumb: #FAFAFA;
+  --xs-slider-thumb-border: #0C0C0E;
+  --xs-accent-text: #93C5FD;
+  --xs-success-text: #34D399;
+  --xs-warn-text: #FBBF24;
+  --xs-warn-bg: rgba(245, 158, 11, 0.10);
+  --xs-warn-border: rgba(245, 158, 11, 0.28);
+  --xs-danger-text: #FB7185;
+  --xs-danger-bg: rgba(244, 63, 94, 0.12);
+  --xs-danger-border: rgba(244, 63, 94, 0.30);
+}
+
+html.light {
+  --xs-canvas: #F4F4F5;
+  --xs-landing-bg: #FAFAFA;
+  --xs-dot: #D4D4D8;
+  --xs-surface: #FFFFFF;
+  --xs-surface-subtle: #EAEAEF;
+  --xs-surface-sunken: #F4F4F5;
+  --xs-surface-track: #F4F4F5;
+  --xs-surface-card: #FFFFFF;
+  --xs-surface-alt: #F4F4F5;
+  --xs-surface-raised: #FFFFFF;
+  --xs-hud-bg: rgba(255, 255, 255, 0.92);
+  --xs-popover-bg: rgba(255, 255, 255, 0.96);
+  --xs-header-bg: rgba(250, 250, 250, 0.90);
+  --xs-input-bg: #FFFFFF;
+  --xs-input-focus-bg: #FFFFFF;
+  --xs-kbd-bg: #F4F4F5;
+  --xs-border: #E4E4E7;
+  --xs-border-subtle: #E4E4E7;
+  --xs-border-panel: #E4E4E7;
+  --xs-border-dashed: #D4D4D8;
+  --xs-border-strong: #D4D4D8;
+  --xs-border-focus: #71717A;
+  --xs-hover: rgba(9, 9, 11, 0.05);
+  --xs-hover-solid: #F4F4F5;
+  --xs-active: rgba(9, 9, 11, 0.09);
+  --xs-active-strong: rgba(9, 9, 11, 0.12);
+  --xs-text: #09090B;
+  --xs-text-body: #27272A;
+  --xs-text-sub: #3F3F46;
+  --xs-text-secondary: #52525B;
+  --xs-text-muted: #71717A;
+  --xs-text-faint: #A1A1AA;
+  --xs-cta-bg: #09090B;
+  --xs-cta-hover: #27272A;
+  --xs-cta-text: #FAFAFA;
+  --xs-scrim: rgba(9, 9, 11, 0.25);
+  --xs-shadow-hud: 0 4px 20px rgba(9, 9, 11, 0.08), 0 1px 3px rgba(9, 9, 11, 0.05);
+  --xs-shadow-popover: 0 16px 40px rgba(9, 9, 11, 0.12), 0 2px 6px rgba(9, 9, 11, 0.05);
+  --xs-frame-edge: 0 0 0 1px rgba(9, 9, 11, 0.08), 0 2px 10px rgba(9, 9, 11, 0.04);
+  --xs-section-bg: rgba(255, 255, 255, 0.50);
+  --xs-section-border: rgba(9, 9, 11, 0.08);
+  --xs-selection-ring: rgba(9, 9, 11, 0.72);
+  --xs-selection-bg: rgba(9, 9, 11, 0.12);
+  --xs-spotlight-ring: rgba(59, 130, 246, 0.85);
+  --xs-scroll-thumb: rgba(9, 9, 11, 0.14);
+  --xs-scroll-thumb-hover: rgba(9, 9, 11, 0.26);
+  --xs-slider-track: #E4E4E7;
+  --xs-slider-thumb: #09090B;
+  --xs-slider-thumb-border: #FFFFFF;
+  --xs-accent-text: #2563EB;
+  --xs-success-text: #059669;
+  --xs-warn-text: #B45309;
+  --xs-warn-bg: rgba(245, 158, 11, 0.12);
+  --xs-warn-border: rgba(217, 119, 6, 0.30);
+  --xs-danger-text: #E11D48;
+  --xs-danger-bg: rgba(225, 29, 72, 0.08);
+  --xs-danger-border: rgba(225, 29, 72, 0.25);
+}
+
 @layer base {
   html,
   body {
-    background-color: #09090B;
-    color: #FAFAFA;
+    background-color: var(--xs-canvas);
+    color: var(--xs-text);
     font-family: var(--font-sans);
     font-weight: 400;
     overflow-x: hidden;
@@ -30,7 +152,7 @@
   }
 }
 
-/* Industry-standard dark-mode type scale (strict weights: 400, 500, 600) */
+/* Industry-standard studio type scale (strict weights: 400, 500, 600) */
 .xs-hero-h1 {
   font-family: var(--font-display);
   font-size: clamp(2.25rem, 4.5vw, 3.5rem);
@@ -45,7 +167,7 @@
   font-size: clamp(1rem, 1.35vw, 1.0625rem);
   line-height: 1.55;
   font-weight: 400;
-  color: #A1A1AA;
+  color: var(--xs-text-secondary);
 }
 
 .xs-ui-title {
@@ -91,10 +213,10 @@
   letter-spacing: 0;
 }
 
-/* Barely-visible matte dot-grid studio background (~3% white opacity) */
+/* Barely-visible matte dot-grid studio background */
 .xs-dot-grid {
-  background-color: #09090B;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-color: var(--xs-canvas);
+  background-image: radial-gradient(var(--xs-dot) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
@@ -102,29 +224,29 @@
 .xs-input {
   width: 100%;
   border-radius: 8px;
-  border: 1px solid #222227;
-  background-color: #121215;
+  border: 1px solid var(--xs-border);
+  background-color: var(--xs-input-bg);
   padding: 6px 10px;
   font-size: 13px;
   line-height: 1.5;
   font-weight: 400;
-  color: #FAFAFA;
+  color: var(--xs-text);
   outline: none;
   transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .xs-input::placeholder {
-  color: #71717A;
+  color: var(--xs-text-muted);
 }
 
 .xs-input:hover {
-  border-color: #3F3F46;
+  border-color: var(--xs-border-strong);
 }
 
 .xs-input:focus {
-  border-color: #52525B;
-  background-color: #151519;
+  border-color: var(--xs-border-focus);
+  background-color: var(--xs-input-focus-bg);
 }
 
 /* Crisp monochrome studio range slider */
@@ -133,7 +255,7 @@ input[type="range"].xs-slider {
   appearance: none;
   width: 100%;
   height: 2px;
-  background: #222227;
+  background: var(--xs-slider-track);
   border-radius: 9999px;
   outline: none;
   cursor: pointer;
@@ -145,8 +267,8 @@ input[type="range"].xs-slider::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: #FAFAFA;
-  border: 2px solid #0C0C0E;
+  background: var(--xs-slider-thumb);
+  border: 2px solid var(--xs-slider-thumb-border);
   cursor: grab;
   transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -164,15 +286,15 @@ input[type="range"].xs-slider::-moz-range-thumb {
   width: 12px;
   height: 12px;
   border-radius: 9999px;
-  background: #FAFAFA;
-  border: 2px solid #0C0C0E;
+  background: var(--xs-slider-thumb);
+  border: 2px solid var(--xs-slider-thumb-border);
   cursor: grab;
 }
 
 /* Thin, low-contrast studio scrollbars */
 .xs-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.08) transparent;
+  scrollbar-color: var(--xs-scroll-thumb) transparent;
 }
 
 .xs-scroll::-webkit-scrollbar {
@@ -185,12 +307,31 @@ input[type="range"].xs-slider::-moz-range-thumb {
 }
 
 .xs-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--xs-scroll-thumb);
   border-radius: 9999px;
 }
 
 .xs-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--xs-scroll-thumb-hover);
+}
+
+/* Reusable semantic studio surface helpers */
+.xs-hud {
+  background-color: var(--xs-hud-bg);
+  border: 1px solid var(--xs-border);
+  box-shadow: var(--xs-shadow-hud);
+}
+
+.xs-popover {
+  background-color: var(--xs-popover-bg);
+  border: 1px solid var(--xs-border);
+  box-shadow: var(--xs-shadow-popover);
+}
+
+.xs-kbd {
+  background-color: var(--xs-kbd-bg);
+  border: 1px solid var(--xs-border);
+  color: var(--xs-text-secondary);
 }
 
 @media (prefers-reduced-motion: reduce) {

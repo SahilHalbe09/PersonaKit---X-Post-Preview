@@ -85,15 +85,15 @@ function VariantMediaSlotRow({
       : 'h-9 w-11 rounded-[6px]';
 
   return (
-    <div className="space-y-2 rounded-[10px] border border-[#222227]/80 bg-white/[0.02] p-2.5">
+    <div className="space-y-2 rounded-[10px] border border-[var(--xs-border)] bg-[var(--xs-surface-alt)]/60 p-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="xs-ui-caption truncate font-medium text-[#FAFAFA]">{label}</span>
-          <span className="font-mono text-[10px] tabular-nums text-[#71717A]">{aspect}</span>
+          <span className="xs-ui-caption truncate font-medium text-[var(--xs-text)]">{label}</span>
+          <span className="font-mono text-[10px] tabular-nums text-[var(--xs-text-muted)]">{aspect}</span>
         </div>
         <span
           className={`inline-flex items-center gap-1 font-mono text-[10px] ${
-            isCustom ? 'text-[#93C5FD]' : 'text-[#71717A]'
+            isCustom ? 'text-[var(--xs-accent-text)]' : 'text-[var(--xs-text-muted)]'
           }`}
         >
           {isCustom && (
@@ -108,7 +108,7 @@ function VariantMediaSlotRow({
           type="button"
           onClick={() => inputRef.current?.click()}
           title={`Upload ${label.toLowerCase()}`}
-          className={`relative shrink-0 overflow-hidden border border-[#27272E] bg-[#09090B] ${thumbClass}`}
+          className={`relative shrink-0 overflow-hidden border border-[var(--xs-border)] bg-[var(--xs-surface-sunken)] ${thumbClass}`}
         >
           {url ? (
             <img
@@ -118,7 +118,7 @@ function VariantMediaSlotRow({
               className="h-full w-full object-cover"
             />
           ) : (
-            <span className="flex h-full w-full items-center justify-center text-[10px] text-[#52525B]">
+            <span className="flex h-full w-full items-center justify-center text-[10px] text-[var(--xs-text-muted)]">
               —
             </span>
           )}
@@ -128,18 +128,18 @@ function VariantMediaSlotRow({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-white/[0.06] px-2 text-[11px] font-medium text-[#FAFAFA] transition-colors hover:bg-white/[0.11]"
+            className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-[var(--xs-hover)] px-2 text-[11px] font-medium text-[var(--xs-text)] transition-colors hover:bg-[var(--xs-active)]"
           >
-            <Upload className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+            <Upload className="h-3.5 w-3.5 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
             <span>Upload</span>
           </button>
           <button
             type="button"
             onClick={onPaste}
             title={`Paste ${label.toLowerCase()}`}
-            className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-white/[0.04] px-2 text-[11px] font-medium text-[#D4D4D8] transition-colors hover:bg-white/[0.09] hover:text-[#FAFAFA]"
+            className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-[var(--xs-hover)] px-2 text-[11px] font-medium text-[var(--xs-text-body)] transition-colors hover:bg-[var(--xs-active)] hover:text-[var(--xs-text)]"
           >
-            <Clipboard className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+            <Clipboard className="h-3.5 w-3.5 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
             <span>Paste</span>
           </button>
           <button
@@ -148,7 +148,7 @@ function VariantMediaSlotRow({
             onClick={onClear}
             title={`Clear ${label.toLowerCase()}`}
             aria-label={`Clear ${label}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[#71717A] transition-colors hover:bg-white/[0.06] hover:text-rose-400 disabled:opacity-30"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-danger-text)] disabled:opacity-30"
           >
             <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
@@ -158,7 +158,7 @@ function VariantMediaSlotRow({
               onClick={onReset}
               title="Reset to inherited"
               aria-label={`Reset ${label}`}
-              className="inline-flex h-7 items-center gap-1 rounded-[7px] px-1.5 text-[11px] font-medium text-[#A1A1AA] transition-colors hover:bg-white/[0.06] hover:text-[#FAFAFA]"
+              className="inline-flex h-7 items-center gap-1 rounded-[7px] px-1.5 text-[11px] font-medium text-[var(--xs-text-secondary)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
             >
               <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
               <span>Reset</span>
@@ -329,18 +329,18 @@ export function CompareVariantMediaEditor({
       />
 
       {isCarousel ? (
-        <div className="space-y-2 rounded-[10px] border border-[#222227]/80 bg-white/[0.02] p-2.5">
+        <div className="space-y-2 rounded-[10px] border border-[var(--xs-border)] bg-[var(--xs-surface-alt)]/60 p-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <span className="xs-ui-caption font-medium text-[#FAFAFA]">Slides</span>
-              <span className="font-mono text-[10px] tabular-nums text-[#71717A]">
+              <span className="xs-ui-caption font-medium text-[var(--xs-text)]">Slides</span>
+              <span className="font-mono text-[10px] tabular-nums text-[var(--xs-text-muted)]">
                 {effectiveSlides.length}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
               <span
                 className={`inline-flex items-center gap-1 font-mono text-[10px] ${
-                  postCustom ? 'text-[#93C5FD]' : 'text-[#71717A]'
+                  postCustom ? 'text-[var(--xs-accent-text)]' : 'text-[var(--xs-text-muted)]'
                 }`}
               >
                 {postCustom && (
@@ -352,7 +352,7 @@ export function CompareVariantMediaEditor({
                 <button
                   type="button"
                   onClick={() => onResetSlot([variant.id], 'post')}
-                  className="inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 text-[10px] font-medium text-[#A1A1AA] hover:bg-white/[0.06] hover:text-[#FAFAFA]"
+                  className="inline-flex h-6 items-center gap-1 rounded-[6px] px-1.5 text-[10px] font-medium text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
                 >
                   <RotateCcw className="h-2.5 w-2.5" strokeWidth={1.5} />
                   <span>Reset</span>
@@ -365,7 +365,7 @@ export function CompareVariantMediaEditor({
             <button
               type="button"
               onClick={() => slideAddRef.current?.click()}
-              className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-[7px] border border-dashed border-[#2F2F37] bg-white/[0.03] px-2 text-[11px] font-medium text-[#E4E4E7] hover:border-[#3F3F46] hover:bg-white/[0.06]"
+              className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-[7px] border border-dashed border-[var(--xs-border-dashed)] bg-[var(--xs-surface-sunken)] px-2 text-[11px] font-medium text-[var(--xs-text-body)] hover:border-[var(--xs-border-strong)] hover:bg-[var(--xs-hover)]"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Add slide</span>
@@ -373,9 +373,9 @@ export function CompareVariantMediaEditor({
             <button
               type="button"
               onClick={() => void pasteInto('post', 'slides')}
-              className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-white/[0.05] px-2.5 text-[11px] font-medium text-[#D4D4D8] hover:bg-white/[0.09] hover:text-[#FAFAFA]"
+              className="inline-flex h-7 items-center gap-1 rounded-[7px] bg-[var(--xs-hover)] px-2.5 text-[11px] font-medium text-[var(--xs-text-body)] hover:bg-[var(--xs-active)] hover:text-[var(--xs-text)]"
             >
-              <Clipboard className="h-3.5 w-3.5 text-[#A1A1AA]" strokeWidth={1.5} />
+              <Clipboard className="h-3.5 w-3.5 text-[var(--xs-text-secondary)]" strokeWidth={1.5} />
               <span>Paste</span>
             </button>
           </div>
@@ -396,16 +396,16 @@ export function CompareVariantMediaEditor({
               {effectiveSlides.map((slideUrl, idx) => (
                 <div
                   key={`${variant.id}-slide-${idx}`}
-                  className="flex items-center gap-1.5 rounded-[7px] border border-[#222227] bg-[#0E0E12] p-1"
+                  className="flex items-center gap-1.5 rounded-[7px] border border-[var(--xs-border)] bg-[var(--xs-surface-sunken)] p-1"
                 >
-                  <span className="xs-mono-tech w-4 text-center text-[10px] text-[#71717A]">
+                  <span className="xs-mono-tech w-4 text-center text-[10px] text-[var(--xs-text-muted)]">
                     {String(idx + 1).padStart(2, '0')}
                   </span>
                   <img
                     src={slideUrl}
                     alt={`Slide ${idx + 1}`}
                     referrerPolicy="no-referrer"
-                    className="h-7 w-7 shrink-0 rounded-[4px] border border-[#27272E] object-cover"
+                    className="h-7 w-7 shrink-0 rounded-[4px] border border-[var(--xs-border)] object-cover"
                   />
                   <div className="ml-auto flex items-center gap-0.5">
                     <button
@@ -414,7 +414,7 @@ export function CompareVariantMediaEditor({
                       onClick={() => handleMoveSlide(idx, idx - 1)}
                       title="Move left"
                       aria-label="Move slide earlier"
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#A1A1AA] hover:bg-[#1C1C21] hover:text-[#FAFAFA] disabled:opacity-25"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)] disabled:opacity-25"
                     >
                       <ArrowLeft className="h-3 w-3" strokeWidth={1.5} />
                     </button>
@@ -424,7 +424,7 @@ export function CompareVariantMediaEditor({
                       onClick={() => handleMoveSlide(idx, idx + 1)}
                       title="Move right"
                       aria-label="Move slide later"
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#A1A1AA] hover:bg-[#1C1C21] hover:text-[#FAFAFA] disabled:opacity-25"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)] disabled:opacity-25"
                     >
                       <ArrowRight className="h-3 w-3" strokeWidth={1.5} />
                     </button>
@@ -433,7 +433,7 @@ export function CompareVariantMediaEditor({
                       onClick={() => slideReplaceRefs.current[idx]?.click()}
                       title="Replace slide"
                       aria-label="Replace slide"
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#A1A1AA] hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--xs-text-secondary)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
                     >
                       <RefreshCw className="h-2.5 w-2.5" strokeWidth={1.5} />
                     </button>
@@ -442,7 +442,7 @@ export function CompareVariantMediaEditor({
                       onClick={() => handleRemoveSlide(idx)}
                       title="Remove slide"
                       aria-label="Remove slide"
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#71717A] hover:bg-[#1C1C21] hover:text-rose-400"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--xs-text-muted)] hover:bg-[var(--xs-hover)] hover:text-[var(--xs-danger-text)]"
                     >
                       <Trash2 className="h-2.5 w-2.5" strokeWidth={1.5} />
                     </button>
@@ -538,18 +538,18 @@ export function CompareVariantMediaPopover({
       zIndexClass="z-[120]"
       role="dialog"
       ariaLabel={`${tag} Media`}
-      className="flex max-h-[min(520px,calc(100vh-24px))] w-[296px] flex-col rounded-xl border border-[#222227] bg-[#111114]/95 shadow-2xl backdrop-blur-xl"
+      className="xs-popover flex max-h-[min(520px,calc(100vh-24px))] w-[296px] flex-col rounded-xl backdrop-blur-xl"
     >
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#1E1E24] px-3">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--xs-border)] px-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="xs-mono-tech text-[11px] font-medium text-[#93C5FD]">{tag}</span>
-          <span className="xs-ui-label truncate text-[#FAFAFA]">Media</span>
+          <span className="xs-mono-tech text-[11px] font-medium text-[var(--xs-accent-text)]">{tag}</span>
+          <span className="xs-ui-label truncate text-[var(--xs-text)]">Media</span>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close media popover"
-          className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[#71717A] transition-colors hover:bg-[#1C1C21] hover:text-[#FAFAFA]"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--xs-text-muted)] transition-colors hover:bg-[var(--xs-hover)] hover:text-[var(--xs-text)]"
         >
           <X className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>

@@ -16,6 +16,7 @@ import type {
   SampleContent,
   XTheme,
 } from '../../types';
+import type { AppThemePreference, ResolvedAppTheme } from '../../hooks/useAppTheme';
 import { isMacPlatform } from '../../hooks/useStudioHistory';
 import {
   formatBindingParts,
@@ -35,6 +36,10 @@ interface LandingPageProps {
   content: SampleContent;
   postState: PostStudioState;
   initialTheme: XTheme;
+  appThemePref: AppThemePreference;
+  resolvedAppTheme: ResolvedAppTheme;
+  onSetAppTheme: (pref: AppThemePreference) => void;
+  onToggleAppTheme: () => void;
   onOpenStudio: () => void;
   onOpenPosts: () => void;
   onGoHome: () => void;
@@ -67,6 +72,10 @@ export function LandingPage({
   content,
   postState,
   initialTheme,
+  appThemePref,
+  resolvedAppTheme,
+  onSetAppTheme,
+  onToggleAppTheme,
   onOpenStudio,
   onOpenPosts,
   onGoHome,
@@ -83,11 +92,16 @@ export function LandingPage({
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (!e.repeat) setPaletteOpen((open) => !open);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        if (!e.repeat) onToggleAppTheme();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [onToggleAppTheme]);
 
   const landingCommands = useMemo<StudioCommand[]>(
     () => [
@@ -106,31 +120,72 @@ export function LandingPage({
         run: () => onOpenPosts(),
       },
       {
-        id: 'landing-theme-light',
-        label: 'Preview Theme: Light',
+        id: 'toggle-app-theme',
+        label: 'Toggle App Theme',
         category: 'View',
-        aliases: ['white', 'day'],
+        binding: { key: 'l', mod: true, shift: true },
+        aliases: ['appearance', 'light mode', 'dark mode', 'ui theme'],
+        status: resolvedAppTheme === 'light' ? 'Light' : 'Dark',
+        run: () => onToggleAppTheme(),
+      },
+      {
+        id: 'app-theme-light',
+        label: 'App Theme: Light',
+        category: 'View',
+        aliases: ['appearance', 'light mode', 'dark mode', 'ui theme'],
+        status: appThemePref === 'light' ? 'Active' : undefined,
+        run: () => onSetAppTheme('light'),
+      },
+      {
+        id: 'app-theme-dark',
+        label: 'App Theme: Dark',
+        category: 'View',
+        aliases: ['appearance', 'light mode', 'dark mode', 'ui theme'],
+        status: appThemePref === 'dark' ? 'Active' : undefined,
+        run: () => onSetAppTheme('dark'),
+      },
+      {
+        id: 'app-theme-system',
+        label: 'App Theme: System',
+        category: 'View',
+        aliases: ['appearance', 'light mode', 'dark mode', 'ui theme', 'auto'],
+        status: appThemePref === 'system' ? 'Active' : undefined,
+        run: () => onSetAppTheme('system'),
+      },
+      {
+        id: 'landing-theme-light',
+        label: 'X Theme: Light',
+        category: 'View',
+        aliases: ['white', 'day', 'preview theme'],
         status: previewTheme === 'light' ? 'Active' : undefined,
         run: () => setPreviewTheme('light'),
       },
       {
         id: 'landing-theme-dim',
-        label: 'Preview Theme: Dim',
+        label: 'X Theme: Dim',
         category: 'View',
-        aliases: ['slate', 'blue'],
+        aliases: ['slate', 'blue', 'preview theme'],
         status: previewTheme === 'dim' ? 'Active' : undefined,
         run: () => setPreviewTheme('dim'),
       },
       {
         id: 'landing-theme-dark',
-        label: 'Preview Theme: Lights Out',
+        label: 'X Theme: Lights Out',
         category: 'View',
-        aliases: ['dark', 'black', 'oled'],
+        aliases: ['dark', 'black', 'oled', 'preview theme'],
         status: previewTheme === 'dark' ? 'Active' : undefined,
         run: () => setPreviewTheme('dark'),
       },
     ],
-    [onOpenPosts, onOpenStudio, previewTheme]
+    [
+      appThemePref,
+      onOpenPosts,
+      onOpenStudio,
+      onSetAppTheme,
+      onToggleAppTheme,
+      previewTheme,
+      resolvedAppTheme,
+    ]
   );
 
   // Keep the hero carousel card locked to the 2026 swipeable carousel format while reflecting live user assets.
@@ -152,17 +207,27 @@ export function LandingPage({
   };
 
   return (
-    <div className="xs-dot-grid min-h-screen w-full bg-[#09090B] text-[#FAFAFA]">
+    <div
+      className="min-h-screen w-full text-[var(--xs-text)]"
+      style={{
+        backgroundColor: 'var(--xs-landing-bg)',
+        backgroundImage: 'radial-gradient(var(--xs-dot) 1px, transparent 1px)',
+        backgroundSize: '20px 20px',
+      }}
+    >
       {/* TOP BAR (56px, max-w 1120px centered) */}
-      <header className="sticky top-0 z-40 h-[56px] w-full border-b border-[#1C1C20] bg-[#09090B]/92 backdrop-blur-md">
+      <header
+        className="sticky top-0 z-40 h-[56px] w-full border-b border-[var(--xs-border)] backdrop-blur-md"
+        style={{ backgroundColor: 'var(--xs-header-bg)' }}
+      >
         <div className="mx-auto flex h-full w-full max-w-[1120px] items-center justify-between px-4 sm:px-6">
           <button
             type="button"
             onClick={onGoHome}
-            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-left transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#3F3F46]"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-left transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--xs-border-strong)]"
             aria-label="XStage home"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-[6px] bg-[#FAFAFA] text-[#09090B]">
+            <span className="flex h-6 w-6 items-center justify-center rounded-[6px] bg-[var(--xs-cta-bg)] text-[var(--xs-cta-text)]">
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
                 <path
                   d="M4 4 L20 20 M20 4 L4 20"
@@ -172,24 +237,43 @@ export function LandingPage({
                 />
               </svg>
             </span>
-            <span className="xs-ui-title text-[#FAFAFA]">XStage</span>
+            <span className="xs-ui-title text-[var(--xs-text)]">XStage</span>
           </button>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               data-export-ignore="true"
+              onClick={onToggleAppTheme}
+              aria-label={
+                resolvedAppTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+              }
+              title={
+                resolvedAppTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+              }
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--xs-border)] bg-[var(--xs-hud-bg)] text-[var(--xs-text-secondary)] transition-colors duration-150 hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
+            >
+              {resolvedAppTheme === 'dark' ? (
+                <Sun className="h-[15px] w-[15px]" strokeWidth={1.5} />
+              ) : (
+                <Moon className="h-[15px] w-[15px]" strokeWidth={1.5} />
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-export-ignore="true"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open Command Palette"
               title={`Command Palette (${isMac ? '⌘K' : 'Ctrl K'})`}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#222227] bg-[#111114]/90 px-2.5 text-[#A1A1AA] transition-colors duration-150 hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--xs-border)] bg-[var(--xs-hud-bg)] px-2.5 text-[var(--xs-text-secondary)] transition-colors duration-150 hover:border-[var(--xs-border-strong)] hover:text-[var(--xs-text)]"
             >
               <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span className="hidden items-center gap-0.5 sm:inline-flex">
                 {formatBindingParts({ key: 'k', mod: true }, isMac).map((part) => (
                   <kbd
                     key={part}
-                    className="font-mono text-[10px] font-medium tabular-nums text-[#A1A1AA]"
+                    className="font-mono text-[10px] font-medium tabular-nums text-[var(--xs-text-secondary)]"
                   >
                     {part}
                   </kbd>
@@ -200,7 +284,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={onOpenStudio}
-              className="xs-ui-label inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#FAFAFA] px-3.5 text-[#09090B] transition-colors duration-150 hover:bg-[#E4E4E7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FAFAFA]/40"
+              className="xs-ui-label inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--xs-cta-bg)] px-3.5 text-[var(--xs-cta-text)] transition-colors duration-150 hover:bg-[var(--xs-cta-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xs-border-focus)]"
             >
               <span>Open Studio</span>
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -212,7 +296,7 @@ export function LandingPage({
       <main className="w-full px-4 sm:px-6">
         {/* SECTION 1: HERO + LIVE INTERACTIVE PREVIEW WINDOW */}
         <section className="mx-auto flex w-full max-w-[1040px] flex-col items-center pt-[64px] pb-16 sm:pt-[84px] sm:pb-20">
-          <h1 className="xs-hero-h1 max-w-[18ch] text-center text-[#FAFAFA]">
+          <h1 className="xs-hero-h1 max-w-[18ch] text-center text-[var(--xs-text)]">
             Preview your X identity before it goes live.
           </h1>
 
@@ -224,7 +308,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={onOpenStudio}
-              className="xs-ui-label inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-[#FAFAFA] px-5 text-[#09090B] transition-colors duration-150 hover:bg-[#E4E4E7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FAFAFA]/40"
+              className="xs-ui-label inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-[var(--xs-cta-bg)] px-5 text-[var(--xs-cta-text)] transition-colors duration-150 hover:bg-[var(--xs-cta-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xs-border-focus)]"
             >
               <span>Open Studio</span>
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -233,36 +317,44 @@ export function LandingPage({
             <button
               type="button"
               onClick={onOpenPosts}
-              className="xs-ui-label inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-[10px] border border-[#242429] bg-[#121215] px-5 text-[#E4E4E7] transition-colors duration-150 hover:border-[#3F3F46] hover:bg-[#18181D] hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3F3F46]"
+              className="xs-ui-label inline-flex h-10 shrink-0 items-center whitespace-nowrap rounded-[10px] border border-[var(--xs-border)] bg-[var(--xs-surface)] px-5 text-[var(--xs-text-body)] transition-colors duration-150 hover:border-[var(--xs-border-strong)] hover:bg-[var(--xs-hover-solid)] hover:text-[var(--xs-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xs-border-strong)]"
             >
               Preview 2026 Posts
             </button>
           </div>
 
-          <p className="xs-mono-tech mt-4 text-center text-[#71717A]">
+          <p className="xs-mono-tech mt-4 text-center text-[var(--xs-text-muted)]">
             No sign-up · Runs locally in your browser · 2x PNG export
           </p>
 
           {/* Live Interactive Hero Preview Window */}
-          <div className="mt-12 w-full overflow-hidden rounded-[16px] border border-[#1F1F24] bg-[#0F0F12]">
+          <div
+            className="mt-12 w-full overflow-hidden rounded-[16px] border border-[var(--xs-border)] bg-[var(--xs-surface)]"
+            style={{ boxShadow: 'var(--xs-shadow-hud)' }}
+          >
             {/* Window Top Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1C1C20] bg-[#0C0C0E] px-3.5 py-2.5 sm:px-4">
-              <SegmentedControl<XTheme>
-                ariaLabel="Preview theme"
-                size="xs"
-                value={previewTheme}
-                onChange={setPreviewTheme}
-                options={[
-                  { value: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-                  { value: 'dim', label: 'Dim', icon: <Sunset className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-                  { value: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" strokeWidth={1.5} /> },
-                ]}
-              />
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--xs-border)] bg-[var(--xs-surface-sunken)] px-3.5 py-2.5 sm:px-4">
+              <div className="flex items-center gap-2.5">
+                <span className="xs-ui-caption hidden font-medium text-[var(--xs-text-muted)] sm:inline">
+                  X theme
+                </span>
+                <SegmentedControl<XTheme>
+                  ariaLabel="X theme"
+                  size="xs"
+                  value={previewTheme}
+                  onChange={setPreviewTheme}
+                  options={[
+                    { value: 'light', label: 'Light', title: 'X theme: Light', icon: <Sun className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+                    { value: 'dim', label: 'Dim', title: 'X theme: Dim', icon: <Sunset className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+                    { value: 'dark', label: 'Dark', title: 'X theme: Lights Out', icon: <Moon className="h-3.5 w-3.5" strokeWidth={1.5} /> },
+                  ]}
+                />
+              </div>
 
               <button
                 type="button"
                 onClick={onOpenStudio}
-                className="xs-ui-caption inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-[#A1A1AA] transition-colors duration-150 hover:text-[#FAFAFA]"
+                className="xs-ui-caption inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-medium text-[var(--xs-text-secondary)] transition-colors duration-150 hover:text-[var(--xs-text)]"
               >
                 <span>Customize in Studio</span>
                 <ArrowRight className="h-3 w-3" strokeWidth={1.75} />
@@ -270,11 +362,16 @@ export function LandingPage({
             </div>
 
             {/* Side-by-Side Live Mockups */}
-            <div className="grid grid-cols-1 items-start gap-5 bg-[#09090B] p-4 sm:p-5 md:grid-cols-2 lg:grid-cols-[1.32fr_0.82fr_1.16fr]">
+            <div className="grid grid-cols-1 items-start gap-5 bg-[var(--xs-canvas)] p-4 sm:p-5 md:grid-cols-2 lg:grid-cols-[1.32fr_0.82fr_1.16fr]">
               {/* Desktop Profile */}
               <div className="flex min-w-0 flex-col gap-2">
-                <span className="xs-ui-caption font-medium text-[#71717A]">Desktop profile</span>
-                <div className="overflow-hidden rounded-[12px] border border-[#1C1C20] bg-[#0C0C0E]">
+                <span className="xs-ui-caption font-medium text-[var(--xs-text-muted)]">
+                  Desktop profile
+                </span>
+                <div
+                  className="overflow-hidden rounded-[12px] border border-[var(--xs-border)] bg-[var(--xs-surface-sunken)]"
+                  style={{ boxShadow: 'var(--xs-frame-edge)' }}
+                >
                   <ScaledDesktopFrame targetWidth={600}>
                     <DesktopProfileScreen
                       media={media}
@@ -289,7 +386,9 @@ export function LandingPage({
 
               {/* Mobile iOS Profile */}
               <div className="flex min-w-0 flex-col gap-2">
-                <span className="xs-ui-caption font-medium text-[#71717A]">Mobile profile</span>
+                <span className="xs-ui-caption font-medium text-[var(--xs-text-muted)]">
+                  Mobile profile
+                </span>
                 <div className="flex justify-center">
                   <ScaledDesktopFrame targetWidth={390}>
                     <MobileProfileScreen
@@ -305,7 +404,9 @@ export function LandingPage({
 
               {/* 2026 Swipeable Carousel Post */}
               <div className="flex min-w-0 flex-col gap-2 md:col-span-2 lg:col-span-1">
-                <span className="xs-ui-caption font-medium text-[#71717A]">2026 carousel post</span>
+                <span className="xs-ui-caption font-medium text-[var(--xs-text-muted)]">
+                  2026 carousel post
+                </span>
                 <ScaledDesktopFrame targetWidth={600}>
                   <DesktopPostColumn
                     media={media}
@@ -327,26 +428,26 @@ export function LandingPage({
             {CAPABILITIES.map(({ icon: Icon, title, description }) => (
               <div
                 key={title}
-                className="flex flex-col rounded-xl border border-[#1C1C20] bg-[#0F0F12] p-5"
+                className="flex flex-col rounded-xl border border-[var(--xs-border)] bg-[var(--xs-surface)] p-5"
               >
-                <Icon className="h-4 w-4 text-[#FAFAFA]" strokeWidth={1.5} />
-                <h2 className="xs-ui-title mt-3.5 text-[#FAFAFA]">{title}</h2>
-                <p className="xs-ui-body mt-1.5 text-[#A1A1AA]">{description}</p>
+                <Icon className="h-4 w-4 text-[var(--xs-text)]" strokeWidth={1.5} />
+                <h2 className="xs-ui-title mt-3.5 text-[var(--xs-text)]">{title}</h2>
+                <p className="xs-ui-body mt-1.5 text-[var(--xs-text-secondary)]">{description}</p>
               </div>
             ))}
           </div>
         </section>
 
         {/* SECTION 3: MINIMAL FOOTER CTA & QUIET FOOTER */}
-        <section className="mx-auto w-full max-w-[1040px] border-t border-[#1C1C20] py-14">
+        <section className="mx-auto w-full max-w-[1040px] border-t border-[var(--xs-border)] py-14">
           <div className="flex flex-col items-center justify-center gap-4 text-center">
-            <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-[#FAFAFA]">
+            <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.02em] text-[var(--xs-text)]">
               Check your setup in 30 seconds.
             </h2>
             <button
               type="button"
               onClick={onOpenStudio}
-              className="xs-ui-label inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-[#FAFAFA] px-5 text-[#09090B] transition-colors duration-150 hover:bg-[#E4E4E7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FAFAFA]/40"
+              className="xs-ui-label inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-[var(--xs-cta-bg)] px-5 text-[var(--xs-cta-text)] transition-colors duration-150 hover:bg-[var(--xs-cta-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--xs-border-focus)]"
             >
               <span>Open Studio</span>
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -356,9 +457,9 @@ export function LandingPage({
       </main>
 
       <footer className="w-full px-4 sm:px-6">
-        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-2 border-t border-[#1C1C20] py-6 sm:flex-row sm:items-center sm:justify-between">
-          <span className="xs-ui-caption font-medium text-[#71717A]">XStage</span>
-          <span className="xs-ui-caption text-[#71717A]">
+        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-2 border-t border-[var(--xs-border)] py-6 sm:flex-row sm:items-center sm:justify-between">
+          <span className="xs-ui-caption font-medium text-[var(--xs-text-muted)]">XStage</span>
+          <span className="xs-ui-caption text-[var(--xs-text-muted)]">
             100% client-side · Images never leave your browser
           </span>
         </div>
